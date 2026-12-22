@@ -6,4 +6,5 @@
 - Native SDL3/s7/Tree-sitter editing prototype with split views and command palette.
 - TinyCC process execution and trusted libtcc extension adapter.
 - TOML settings, directory listing/operations, static package dependency planner.
-- Linux build and module tests; Windows CI preparation; production distribution and secure package installation pending.
+- Linux and Windows CI, signed package transactions, offline rollback and source preview.
+- Portable settings, keyboard customization and eight color overrides.

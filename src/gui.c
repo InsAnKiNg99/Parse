@@ -39,6 +39,7 @@ typedef struct {
     bool package_job;
     ParseNative native;
     ParseDirectory directory;
+    ParseBuffer *settings;
 #ifdef PARSE_HAVE_SYNTAX
     ParseSyntax *syntax;
 #endif
@@ -60,6 +61,10 @@ static SDL_Color col(Gui *g, int which) {
     static const SDL_Color light[] = {
         {248, 249, 251, 255}, {233, 237, 242, 255}, {37, 42, 49, 255},  {100, 111, 127, 255},
         {27, 85, 151, 255},   {194, 215, 242, 255}, {149, 61, 21, 255}, {31, 118, 75, 255}};
+    if (g->e->colors[which]) {
+        uint32_t rgb = g->e->colors[which] - 1u;
+        return (SDL_Color){(Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, 255};
+    }
     return g->e->light ? light[which] : dark[which];
 }
 static void color(Gui *g, SDL_Color c) { SDL_SetRenderDrawColor(g->renderer, c.r, c.g, c.b, c.a); }
@@ -393,6 +398,87 @@ static void report(Gui *g, ParseStatus r, const char *ok) {
     g->redraw = true;
     g->follow = true;
 }
+static ParseStatus refresh_settings(Gui *g, size_t line) {
+    ParseEditor *e = g->e;
+    char text[640];
+    int n = snprintf(text, sizeof text,
+                     "Parse settings\n\n"
+                     "  Line numbers       < %s >\n"
+                     "  Font size          < %d >\n"
+                     "  Theme              < %s >\n\n"
+                     "Up/Down selects a row. Left/Right or Enter changes it.\n"
+                     "M-x set-variable color-accent #58a6ff\n"
+                     "%s\n",
+                     e->numbers == PARSE_NUMBERS_OFF        ? "off"
+                     : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
+                                                            : "absolute",
+                     e->font_size, e->light ? "light" : "dark",
+                     e->portable_settings.data ? "M-x save-settings saves beside Parse."
+                                               : "M-x save-settings PATH writes your changes.");
+    if (n < 0 || (size_t)n >= sizeof text)
+        return PARSE_INVALID;
+    ParseStatus r = parse_buffer_generate(g->settings, "*customize*", text, (size_t)n);
+    if (r)
+        return r;
+    for (int i = 0; i < e->view_count; i++) {
+        ParseView *v = &e->views[i];
+        if (v->buffer != g->settings)
+            continue;
+        size_t row =
+            i == e->active ? line : parse_buffer_line_at(v->buffer, min_size(v->cursor, (size_t)n));
+        v->cursor = v->mark = parse_buffer_line_start(v->buffer, row);
+        v->selecting = false;
+    }
+    return PARSE_OK;
+}
+static ParseStatus open_settings(Gui *g) {
+    ParseEditor *e = g->e;
+    for (size_t i = 0; i < e->buffers.len; i++) {
+        if (*(ParseBuffer **)parse_vector_at(&e->buffers, i) == g->settings) {
+            ParseStatus r = parse_editor_switch(e, i);
+            return r ? r : refresh_settings(g, 2);
+        }
+    }
+    ParseStatus r = parse_editor_new(e, NULL);
+    if (r)
+        return r;
+    g->settings = parse_editor_view(e)->buffer;
+    r = refresh_settings(g, 2);
+    if (r)
+        g->settings = NULL;
+    return r;
+}
+static bool settings_key(Gui *g, SDL_Keycode keycode) {
+    ParseView *v = parse_editor_view(g->e);
+    if (!g->settings || v->buffer != g->settings)
+        return false;
+    size_t line = parse_buffer_line_at(v->buffer, v->cursor);
+    if (line < 2 || line > 4)
+        line = 2;
+    if (keycode == SDLK_UP || keycode == SDLK_DOWN) {
+        line = 2 + (line - 2 + (keycode == SDLK_UP ? 2 : 1)) % 3;
+        v->cursor = v->mark = parse_buffer_line_start(v->buffer, line);
+        v->selecting = false;
+        report(g, PARSE_OK, NULL);
+        return true;
+    }
+    if (keycode != SDLK_LEFT && keycode != SDLK_RIGHT && keycode != SDLK_RETURN &&
+        keycode != SDLK_KP_ENTER)
+        return false;
+    int step = keycode == SDLK_LEFT ? -1 : 1;
+    ParseEditor *e = g->e;
+    if (line == 2)
+        e->numbers = (ParseLineNumbers)(((int)e->numbers + step + 3) % 3);
+    else if (line == 3) {
+        int size = e->font_size + step;
+        if (size >= 8 && size <= 48)
+            e->font_size = size;
+    } else
+        e->light = !e->light;
+    report(g, refresh_settings(g, line),
+           "Changed for this session. M-x save-settings to keep changes");
+    return true;
+}
 static void run(Gui *g, const char *cmd, const char *arg) {
     if (!cmd)
         return;
@@ -549,19 +635,7 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
     if (!strcmp(cmd, "customize")) {
-        char text[512];
-        int n = snprintf(text, sizeof text,
-                         "Parse settings\n\nline-numbers: %s\nfont-size: %d\ntheme: %s\n\nM-x "
-                         "set-variable NAME VALUE\nM-x save-settings PATH\n",
-                         g->e->numbers == PARSE_NUMBERS_OFF        ? "off"
-                         : g->e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
-                                                                   : "absolute",
-                         g->e->font_size, g->e->light ? "light" : "dark");
-        if (n > 0 && (size_t)n < sizeof text && !parse_editor_new(g->e, NULL))
-            report(g,
-                   parse_buffer_generate(parse_editor_view(g->e)->buffer, "*customize*", text,
-                                         (size_t)n),
-                   NULL);
+        report(g, open_settings(g), "Use Up/Down to select a setting, Left/Right to change it");
         return;
     }
     if (!strcmp(cmd, "directory-copy") || !strcmp(cmd, "directory-move")) {
@@ -839,6 +913,8 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         g->redraw = true;
         return;
     }
+    if (!ctrl && !alt && !g->e->pending_keys.len && settings_key(g, c))
+        return;
     if (ctrl && shift && c == SDLK_C) {
         run(g, "copy-region", NULL);
         return;
@@ -1051,7 +1127,27 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     parse_native_init(&g.native, e);
     SDL_StartTextInput(g.window);
     draw(&g);
-    if (!smoke)
+    int exit_code = 0;
+    if (smoke) {
+        ParseLineNumbers initial = e->numbers;
+        bool light = e->light;
+        int size = e->font_size;
+        size_t buffers = e->buffers.len;
+        run(&g, "customize", NULL);
+        run(&g, "customize", NULL);
+        SDL_Keycode keys[] = {SDLK_RIGHT, SDLK_DOWN, size == 48 ? SDLK_LEFT : SDLK_RIGHT, SDLK_DOWN,
+                              SDLK_RETURN};
+        for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
+            SDL_KeyboardEvent event_key = {.key = keys[i]};
+            key(&g, &event_key);
+        }
+        draw(&g);
+        if (!g.settings || e->buffers.len != buffers + 1 || e->numbers == initial ||
+            e->font_size == size || e->light == light) {
+            fprintf(stderr, "Settings interaction failed\n");
+            exit_code = 1;
+        }
+    } else
         while (!e->quit_requested) {
             SDL_Event ev;
             if (SDL_WaitEventTimeout(&ev, 100)) {
@@ -1101,5 +1197,5 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     SDL_DestroyRenderer(g.renderer);
     SDL_DestroyWindow(g.window);
     SDL_Quit();
-    return 0;
+    return exit_code;
 }

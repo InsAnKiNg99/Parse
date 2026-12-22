@@ -13,6 +13,8 @@ typedef struct {
     int first, second, view;
     bool vertical;
 } ParseLayout;
+enum { PARSE_COLOR_COUNT = 8 };
+extern const char *const parse_color_names[PARSE_COLOR_COUNT];
 typedef struct ParseEditor ParseEditor;
 typedef ParseStatus (*ParseCommandFn)(ParseEditor *, const char *);
 typedef struct {
@@ -29,8 +31,10 @@ struct ParseEditor {
     int view_count, node_count, active;
     ParseLineNumbers numbers;
     int font_size;
+    /* Zero inherits the theme. Other values store RGB plus one. */
+    uint32_t colors[PARSE_COLOR_COUNT];
     bool light, quit_requested;
-    ParseString message, pending_keys;
+    ParseString message, pending_keys, portable_settings;
     void *scheme;
     void *user_data;
     void *native_runtime;

@@ -7,10 +7,12 @@
 #endif
 #ifdef PARSE_HAVE_GUI
 #include "parse/gui.h"
+#include <SDL3/SDL.h>
 #endif
 #include <string.h>
 static void usage(void) {
-    puts("Parse 0.1.0-dev\nUsage: parse [--software] [--config settings.toml] [--init trusted.scm] "
+    puts("Parse 0.1.0-dev\nUsage: parse [--software] [--portable] [--config settings.toml] [--init "
+         "trusted.scm] "
          "[file ...]\n       parse "
          "--eval '(+ 1 2)' | --package-plan INDEX NAME | --diagnostics | --version | --help");
 }
@@ -40,6 +42,8 @@ int main(int argc, char **argv) {
 #endif
 #ifdef PARSE_HAVE_GUI
             puts("SDL3 GUI: enabled");
+            if (e.portable_settings.data)
+                printf("Portable settings: %s\n", e.portable_settings.data);
 #else
             puts("SDL3 GUI: unavailable (headless build)");
 #endif
@@ -59,6 +63,17 @@ int main(int argc, char **argv) {
             headless = true;
             parse_string_destroy(&plan);
             if (r) {
+                rc = 1;
+                break;
+            }
+        } else if (!strcmp(a, "--portable")) {
+#ifdef PARSE_HAVE_GUI
+            r = parse_config_portable(&e, SDL_GetBasePath());
+#else
+            r = PARSE_UNSUPPORTED;
+#endif
+            if (r) {
+                fprintf(stderr, "Portable settings: %s\n", parse_status_string(r));
                 rc = 1;
                 break;
             }

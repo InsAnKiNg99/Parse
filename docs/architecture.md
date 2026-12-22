@@ -9,10 +9,11 @@ Modules:
 - editor: buffer registry, views, split layout, commands and editable prefix key sequences
 - scheme: main-thread scripting and rooted procedure callbacks
 - syntax: revision tracking and incremental syntax tree, query captures
-- config: transactional TOML settings validation
+- config: transactional TOML settings validation, portable paths and palette overrides
 - services: SDL process management and structured directory listing
 - native: trusted libtcc ABI, callback ownership
-- package: stable-version dependency solver, TOML index planning
+- package: stable-version dependency solver and TOML index planning
+- parse-pkg: separate signed archive helper, verified in-memory reads and transactional lockfile
 - gui: SDL renderer, event-driven UI and command prompt
 
 The main thread owns mutable editor state. Ordinary external processes are independent child processes; no security sandbox is implied. No project-local or third-party scripts are silently evaluated at startup. Native extensions remain resident for the GUI session. Low-level source and public headers have documented ownership contracts where practical; further ADRs and API documentation are planned.

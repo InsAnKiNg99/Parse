@@ -1,7 +1,5 @@
 # Parse
 
-An Emacs inspired text editor with C.
-
 A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 
 **Status: 0.1.0-dev — an experimental development build, not a stable release.** Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
@@ -19,10 +17,10 @@ A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 - Asynchronous external processes with bounded captured output and cancellation.
 - TinyCC compile/run and trusted libtcc 0.9.27 in-memory C extension SDK.
 - Directory listing buffers and explicit nonrecursive file operations.
-- TOML settings and read-only customization buffer.
-- **Package planning** from a local static TOML index with version constraints, dependency ordering, backtracking and cycle detection.
+- Interactive settings, eight color overrides, TOML persistence and portable settings.
+- [Signed static packages](docs/packages.md) with dependency resolution, install, update, removal, source inspection and offline rollback.
 
-The secure remote package installation/update/removal pipeline, fully developed international text layout, full Vim emulation, production packaging, and Windows runtime verification are unfinished. See [development status](docs/status.md).
+Complex text layout, interactive GPU testing and production packaging are still in development. See [development status](docs/status.md).
 
 ## Build
 
@@ -33,7 +31,7 @@ Requires a C17 compiler, CMake 3.20+, Ninja and SDL3 3.2+ for the GUI. SDL3_ttf 
 Install your distribution's C compiler, CMake, Ninja and SDL3/SDL3_ttf development packages. For example on Debian 13:
 
 ```sh
-sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev
+sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev libsodium-dev libarchive-dev libcurl4-openssl-dev python3 openssl
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
@@ -42,21 +40,45 @@ ctest --preset debug
 
 If installed under a custom prefix, configure with `-DCMAKE_PREFIX_PATH=/path/to/prefix`. For an explicitly headless build, use `-DPARSE_GUI=OFF`. When SDL3 is unavailable CMake builds a CLI rather than falsely reporting GUI support.
 
-### Windows (proposed MinGW-w64 UCRT64 workflow)
+### Windows (MinGW-w64 UCRT64)
 
-Install MSYS2, then from its UCRT64 shell install GCC, CMake, Ninja, SDL3 and SDL3_ttf (package availability may vary with distribution updates). Build using the same CMake presets and run `build/debug/parse.exe`. The Windows build and runtime still need CI/native-machine validation; this checkpoint was tested on Linux.
+Open the MSYS2 UCRT64 shell and install the dependencies used by [CI](.github/workflows/ci.yml).
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,sdl3,sdl3-ttf,libsodium,libarchive,curl,python,openssl}
+cmake --preset debug
+cmake --build --preset debug
+ctest --preset debug
+./build/debug/parse.exe
+```
+
+Both platforms run a software renderer smoke test on GitHub Actions. Interactive hardware testing is still needed.
 
 ### Launch
 
 ```sh
 ./build/debug/parse example.c
 ./build/debug/parse --software example.c
+./build/debug/parse --portable
 ./build/debug/parse --config examples/settings.toml --init examples/init.scm
 ./build/debug/parse --eval '(+ 20 22)'
 ./build/debug/parse --diagnostics
 ```
 
 `--init` explicitly executes trusted Scheme source; do not load untrusted scripts. Set `PARSE_FONT` to an absolute font file path. The SDL debug bitmap fallback is ASCII-oriented and not a replacement for SDL3_ttf.
+
+### Portable settings and colors
+
+Start with `--portable` to read `parse.toml` next to the executable. A missing file leaves defaults intact. In this mode `M-x save-settings` writes that file. The directory must be writable. An explicit path still works. Settings are processed in command-line order. Saving replaces the file with recognized options and discards comments. This mode does not bundle third-party libraries.
+
+Open `M-x customize`. Use Up/Down to select line numbers, font size or theme. Use Left/Right or Enter to change the value. Use `M-x set-variable color-accent #58a6ff` to override a color or `M-x set-variable color-accent default` to inherit it from the theme. Available colors are background, panel, foreground, muted, accent, selection, number and string. For example, append this table to a settings file.
+
+```toml
+[colors]
+background = "#141821"
+foreground = "#eef2fa"
+accent = "#58a6ff"
+```
 
 ## Keyboard controls
 
@@ -126,7 +148,7 @@ Package planning is read-only:
 ./build/debug/parse --package-plan examples/index.toml example-theme
 ```
 
-Or use `M-x package-plan examples/index.toml|example-theme`. No package archive is installed or executed. Remote signature verification, safe extraction, persistent package transactions and update/remove are intentionally disabled until implemented and validated.
+Or use `M-x package-plan examples/index.toml|example-theme`. For installation, see the [signed package guide](docs/packages.md). The optional helper requires libcurl 7.85+, libsodium and libarchive. The transaction test uses Python 3 and OpenSSL 3. No packages run automatically.
 
 ## License
 

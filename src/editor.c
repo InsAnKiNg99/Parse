@@ -18,9 +18,25 @@ static ParseStatus option_numbers(ParseEditor *e, const char *s) {
         return PARSE_INVALID;
     return PARSE_OK;
 }
+const char *const parse_color_names[PARSE_COLOR_COUNT] = {
+    "background", "panel", "foreground", "muted", "accent", "selection", "number", "string"};
 ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *s) {
     if (!name || !s)
         return PARSE_INVALID;
+    if (!strncmp(name, "color-", 6)) {
+        for (int i = 0; i < PARSE_COLOR_COUNT; i++) {
+            if (strcmp(name + 6, parse_color_names[i]))
+                continue;
+            if (!strcmp(s, "default"))
+                e->colors[i] = 0;
+            else if (strlen(s) == 7 && *s == '#' && strspn(s + 1, "0123456789ABCDEFabcdef") == 6)
+                e->colors[i] = (uint32_t)strtoul(s + 1, NULL, 16) + 1u;
+            else
+                return PARSE_INVALID;
+            return PARSE_OK;
+        }
+        return PARSE_NOTFOUND;
+    }
     if (!strcmp(name, "line-numbers"))
         return option_numbers(e, s);
     if (!strcmp(name, "theme")) {
@@ -496,4 +512,5 @@ void parse_editor_destroy(ParseEditor *e) {
     parse_vector_destroy(&e->bindings);
     parse_string_destroy(&e->message);
     parse_string_destroy(&e->pending_keys);
+    parse_string_destroy(&e->portable_settings);
 }

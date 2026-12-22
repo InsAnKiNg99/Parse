@@ -22,6 +22,21 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     ParseLineNumbers numbers = e->numbers;
     int font = e->font_size;
     bool light = e->light;
+    uint32_t colors[PARSE_COLOR_COUNT];
+    memcpy(colors, e->colors, sizeof colors);
+    toml_datum_t palette = toml_get(t.toptab, "colors");
+    if (palette.type != TOML_UNKNOWN && palette.type != TOML_TABLE)
+        r = PARSE_INVALID;
+    for (int i = 0; !r && palette.type == TOML_TABLE && i < PARSE_COLOR_COUNT; i++) {
+        toml_datum_t v = toml_get(palette, parse_color_names[i]);
+        if (v.type == TOML_UNKNOWN)
+            continue;
+        char option[40];
+        snprintf(option, sizeof option, "color-%s", parse_color_names[i]);
+        r = v.type == TOML_STRING && (size_t)v.u.str.len == strlen(v.u.s)
+                ? parse_editor_option(e, option, v.u.s)
+                : PARSE_INVALID;
+    }
     toml_datum_t editor = toml_get(t.toptab, "editor"),
                  appearance = toml_get(t.toptab, "appearance");
     if (editor.type != TOML_UNKNOWN && editor.type != TOML_TABLE)
@@ -53,6 +68,7 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
         e->numbers = numbers;
         e->font_size = font;
         e->light = light;
+        memcpy(e->colors, colors, sizeof colors);
     }
     toml_free(t);
     parse_string_destroy(&s);
@@ -60,8 +76,10 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
 }
 ParseStatus parse_config_save(ParseEditor *e, const char *path) {
     if (!path || !*path)
+        path = e->portable_settings.data;
+    if (!path || !*path)
         return PARSE_INVALID;
-    char s[256];
+    char s[512];
     int n =
         snprintf(s, sizeof s,
                  "[editor]\nline_numbers = \"%s\"\n[appearance]\nfont_size = %d\ntheme = \"%s\"\n",
@@ -71,5 +89,38 @@ ParseStatus parse_config_save(ParseEditor *e, const char *path) {
                  e->font_size, e->light ? "light" : "dark");
     if (n < 0 || (size_t)n >= sizeof s)
         return PARSE_INVALID;
-    return parse_write_file(path, s, (size_t)n);
+    size_t len = (size_t)n;
+    bool header = true;
+    for (int i = 0; i < PARSE_COLOR_COUNT; i++) {
+        if (!e->colors[i])
+            continue;
+        n = snprintf(s + len, sizeof s - len, "%s%s = \"#%06x\"\n", header ? "[colors]\n" : "",
+                     parse_color_names[i], (unsigned)(e->colors[i] - 1));
+        if (n < 0 || (size_t)n >= sizeof s - len)
+            return PARSE_INVALID;
+        len += (size_t)n;
+        header = false;
+    }
+    return parse_write_file(path, s, len);
+}
+
+ParseStatus parse_config_portable(ParseEditor *e, const char *base) {
+    if (!base || !*base)
+        return PARSE_INVALID;
+    ParseString path = {0};
+    size_t n = strlen(base);
+    ParseStatus r = parse_string_set(&path, base, n);
+    if (!r && base[n - 1] != '/' && base[n - 1] != '\\')
+        r = parse_string_append(&path, "/", 1);
+    if (!r)
+        r = parse_string_append(&path, "parse.toml", 10);
+    if (!r)
+        r = parse_config_load(e, path.data);
+    if (r && r != PARSE_NOTFOUND) {
+        parse_string_destroy(&path);
+        return r;
+    }
+    parse_string_destroy(&e->portable_settings);
+    e->portable_settings = path;
+    return PARSE_OK;
 }

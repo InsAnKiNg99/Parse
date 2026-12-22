@@ -2,14 +2,14 @@
 
 | Phase | Status |
 |---|---|
-| 2 Foundation | Core utilities and platform file/timing operations implemented and tested on Linux. Windows code is unverified. |
+| 2 Foundation | Core utilities and platform file/timing operations tested by Linux and Windows CI. |
 | 3 Editing engine | UTF-8 gap buffer, flat incremental line index, grapheme navigation, single-edit undo/redo, search, file I/O implemented. Standalone markers, edit grouping and blocked index remain future work. |
 | 4 GUI | SDL3 window, split panes, relative/absolute/off line numbers, text/selection, scrolling, status/minibuffer. Dummy/software window lifecycle tested; interactive real display and GPU need validation. |
 | 5 Scripting | s7 evaluation, command registration, configuration and key bindings. Keymap prefix matching uses a flat sequence registry rather than trie; full mode hierarchy, hooks and complete inspection remain future development. |
 | 6 Development services | C grammar, incremental parser, syntax highlighting and node selection; asynchronous SDL subprocess capture; TinyCC and dynamic libtcc 0.9.27 trusted extensions. No multi-language grammar package system or diagnostic navigation yet. |
-| 7 Dired/customization | Directory entry records, open and explicit nonrecursive operations, settings load/save. No trash integration, recursive operations, persistent sessions or full customization UI. |
-| 8 Packages | Local static index and stable-version bounded dependency resolver. Remote download, signed repository metadata, archive verification/extraction, installation, update, removal and rollback are not yet implemented. No direct Emacs package compatibility. |
-| 9 Optimization/distribution | Build presets, smoke tests, documentation, CI workflow. Release budgets and native Windows behavior remain unverified. No production installers. |
+| 7 Dired/customization | Directory entry records, open and explicit nonrecursive operations, portable settings, keyboard customization and color overrides. No trash integration, recursive operations or persistent sessions. |
+| 8 Packages | Signed static index, local and HTTPS transports, bounded dependency resolution, verified ZIPs, source preview, install, update, removal and offline rollback. Tests use local signed repositories. Live HTTPS distribution, key rotation and cache cleanup remain unverified or pending. No direct Emacs package compatibility. |
+| 9 Optimization/distribution | Build presets, smoke tests, documentation, CI workflow. Windows CI uses software rendering. Interactive GPU results and fully bundled release budgets remain unverified. No production installers. |
 
 ## Deliberate limitations
 
