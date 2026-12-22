@@ -15,6 +15,7 @@ typedef struct {
     const ParseRequirement *dependencies;
     size_t dependency_count;
 } ParsePackage;
+ParseStatus parse_package_index_parse(const char *data, size_t len, ParseVector *catalogue);
 ParseStatus parse_package_index_load(const char *path, ParseVector *catalogue);
 void parse_package_index_destroy(ParseVector *catalogue);
 ParseStatus parse_package_plan(const char *path, const char *name, ParseString *output);

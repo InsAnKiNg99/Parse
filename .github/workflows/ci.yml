@@ -12,6 +12,7 @@ jobs:
       - name: Check out the triggering SHA-256 commit
         shell: bash
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git init --object-format=sha256 .
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
@@ -35,6 +36,6 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL3 mingw-w64-ucrt-x86_64-SDL3_ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-curl
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-curl
       - shell: msys2 {0}
         run: cmake --preset debug && cmake --build --preset debug --parallel 2 && ctest --preset debug

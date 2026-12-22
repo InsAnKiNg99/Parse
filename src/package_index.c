@@ -38,11 +38,16 @@ ParseStatus parse_package_index_load(const char *path, ParseVector *catalogue) {
     ParseStatus r = parse_read_file(path, &text);
     if (r)
         return r;
-    if (text.len > 4 * 1024 * 1024 || text.len > INT_MAX) {
-        parse_string_destroy(&text);
-        return PARSE_UNSUPPORTED;
-    }
-    toml_result_t t = toml_parse(text.data, (int)text.len);
+    r = parse_package_index_parse(text.data, text.len, catalogue);
+    parse_string_destroy(&text);
+    return r;
+}
+ParseStatus parse_package_index_parse(const char *data, size_t len, ParseVector *catalogue) {
+    if (!data || !catalogue || catalogue->item_size != sizeof(ParsePackage) ||
+        len > 4 * 1024 * 1024 || memchr(data, 0, len))
+        return PARSE_INVALID;
+    ParseStatus r = PARSE_OK;
+    toml_result_t t = toml_parse(data, (int)len);
     ParseVector entries;
     parse_vector_init(&entries, sizeof(ParsePackage));
     if (!t.ok)
@@ -62,7 +67,8 @@ ParseStatus parse_package_index_load(const char *path, ParseVector *catalogue) {
         toml_datum_t n = toml_get(tab, "name"), v = toml_get(tab, "version"),
                      d = toml_get(tab, "dependencies");
         ParsePackage p = {0};
-        if (n.type != TOML_STRING || !valid_name(n.u.s) || v.type != TOML_STRING ||
+        if (n.type != TOML_STRING || (size_t)n.u.str.len != strlen(n.u.s) || !valid_name(n.u.s) ||
+            v.type != TOML_STRING || (size_t)v.u.str.len != strlen(v.u.s) ||
             parse_version_parse(v.u.s, &p.version)) {
             r = PARSE_INVALID;
             break;
@@ -90,15 +96,16 @@ ParseStatus parse_package_index_load(const char *path, ParseVector *catalogue) {
                         }
                         toml_datum_t dn = toml_get(row, "name"), lo = toml_get(row, "minimum"),
                                      hi = toml_get(row, "maximum");
-                        if (dn.type != TOML_STRING || !valid_name(dn.u.s) ||
-                            lo.type != TOML_STRING ||
+                        if (dn.type != TOML_STRING || (size_t)dn.u.str.len != strlen(dn.u.s) ||
+                            !valid_name(dn.u.s) || lo.type != TOML_STRING ||
+                            (size_t)lo.u.str.len != strlen(lo.u.s) ||
                             parse_version_parse(lo.u.s, &deps[j].minimum)) {
                             r = PARSE_INVALID;
                             break;
                         }
                         if (hi.type != TOML_UNKNOWN) {
                             deps[j].has_maximum = true;
-                            if (hi.type != TOML_STRING ||
+                            if (hi.type != TOML_STRING || (size_t)hi.u.str.len != strlen(hi.u.s) ||
                                 parse_version_parse(hi.u.s, &deps[j].maximum) ||
                                 parse_version_compare(deps[j].minimum, deps[j].maximum) >= 0) {
                                 r = PARSE_INVALID;
@@ -130,7 +137,6 @@ ParseStatus parse_package_index_load(const char *path, ParseVector *catalogue) {
             free_entry(&p);
     }
     toml_free(t);
-    parse_string_destroy(&text);
     if (r) {
         parse_package_index_destroy(&entries);
         return r;
