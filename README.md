@@ -22,6 +22,13 @@ A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 
 Complex text layout, interactive GPU testing and production packaging are still in development. See [development status](docs/status.md).
 
+## Development downloads
+
+Open [GitHub Actions](https://github.com/InsAnKiNg99/Parse/actions), select a successful build and download its platform artifact. Use a signed-in GitHub account. These experimental archives use system libraries, so install the dependencies below. They include the editor, package helper, headers, examples, documentation and license notices.
+
+- Windows x86-64 users can extract `parse-windows-ucrt64` and run `./bin/parse.exe --portable` in an MSYS2 UCRT64 shell after installing the runtime packages with `pacman -S --needed mingw-w64-ucrt-x86_64-{sdl3,sdl3-ttf,libsodium,libarchive,curl}`.
+- Debian 13 x86-64 users can unzip the Linux artifact, extract its tar.gz file with `tar xzf parse-linux-x86_64.tar.gz` in a fresh directory and run `./bin/parse --portable`. The Debian dependencies in the build instructions include the required runtime libraries.
+
 ## Build
 
 Requires a C17 compiler, CMake 3.20+, Ninja and SDL3 3.2+ for the GUI. SDL3_ttf 3.2+ is strongly recommended for international glyph rendering. s7, utf8proc, Tree-sitter's C runtime and C grammar, and tomlc17 are vendored with their own licenses.
@@ -79,6 +86,12 @@ background = "#141821"
 foreground = "#eef2fa"
 accent = "#58a6ff"
 ```
+
+## International text and long lines
+
+The editor previews input method composition at the caret in documents and prompts. Only committed input enters the undo history. Each pane follows the cursor horizontally and clips long lines on UTF-8 boundaries. Complex bidirectional layout, complete font fallback and glyph-accurate click placement are still in development.
+
+See [performance measurements](docs/performance.md) for the `size` and `release` presets.
 
 ## Keyboard controls
 

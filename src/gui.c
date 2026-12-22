@@ -43,12 +43,12 @@ typedef struct {
 #ifdef PARSE_HAVE_SYNTAX
     ParseSyntax *syntax;
 #endif
-    ParseString input;
+    ParseString input, preedit;
     int candidate;
     float char_w, row_h;
     int scale, font_size;
     SDL_FRect rects[PARSE_MAX_VIEWS];
-    bool follow, redraw;
+    bool follow, redraw, captured;
     char suppress[16];
 #ifdef PARSE_HAVE_TTF
     TTF_Font *font;
@@ -139,6 +139,51 @@ static void safe_display(ParseString *s) {
             s->data[i] = ' ';
 }
 static size_t min_size(size_t a, size_t b) { return a < b ? a : b; }
+/* Preedit belongs to the input method. Only committed text changes a document. */
+static void caret(Gui *g, float x, float y) {
+    float scale = (float)g->scale;
+    SDL_Rect area = {(int)(x * scale), (int)(y * scale), 2, (int)(g->row_h * scale)};
+    SDL_SetTextInputArea(g->window, &area, 0);
+    if (g->preedit.len) {
+        float w = width(g, g->preedit.data, g->preedit.len);
+        fill(g, (SDL_FRect){x, y, w + 2, g->row_h}, 1);
+        label(g, x, y, g->preedit.data, 2);
+        fill(g, (SDL_FRect){x, y + g->row_h - 2, w, 1}, 4);
+        x += w;
+    }
+    fill(g, (SDL_FRect){x, y + 1, 1.5f, g->row_h - 2}, 4);
+}
+/* Skip by a bounded byte offset, then advance to the next UTF-8 boundary. */
+static size_t line_origin(ParseBuffer *b, size_t start, size_t end, size_t skip) {
+    size_t at = start + min_size(skip, end - start);
+    while (at < end && ((unsigned char)parse_buffer_byte(b, at) & 0xc0u) == 0x80u)
+        at++;
+    return at;
+}
+static void follow_column(Gui *g, ParseView *v, size_t line, float available) {
+    ParseBuffer *b = v->buffer;
+    size_t start = parse_buffer_line_start(b, line);
+    size_t cursor = min_size(v->cursor, parse_buffer_line_end(b, line));
+    size_t col = cursor - start;
+    if (col < v->left_byte || col - v->left_byte > 4096) {
+        size_t context = available > 0 ? (size_t)(available / (2 * g->char_w)) : 0;
+        v->left_byte = col - min_size(col, min_size(context, 4096));
+    }
+    size_t at = line_origin(b, start, cursor, v->left_byte);
+    ParseString s = {0};
+    if (parse_buffer_copy(b, at, cursor - at, &s))
+        return;
+    safe_display(&s);
+    size_t cut = 0;
+    float limit = available - g->char_w;
+    /* Recenter in chunks instead of shifting the entire line on each keystroke. */
+    while (cut < s.len && width(g, s.data + cut, s.len - cut) > limit) {
+        size_t step = (s.len - cut) / 4 + 1;
+        cut = line_origin(b, at + cut, cursor, step) - at;
+    }
+    v->left_byte = at - start + cut;
+    parse_string_destroy(&s);
+}
 static void draw_view(Gui *g, int idx, SDL_FRect r) {
     ParseEditor *e = g->e;
     ParseView *v = &e->views[idx];
@@ -151,6 +196,7 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     if (!rows)
         return;
     size_t line = parse_buffer_line_at(b, v->cursor);
+    follow_column(g, v, line, r.w - gutter);
     if (idx == e->active && g->follow) {
         if (line < v->top_line)
             v->top_line = line;
@@ -189,7 +235,12 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
             label(g, r.x + 2, y, n, l == line ? 4 : 3);
         }
         ParseString s = {0};
-        size_t visible = min_size(end - at, 8192);
+        at = line_origin(b, at, end, v->left_byte);
+        /* Limit textures for long lines. Retain the complete prefix to the caret. */
+        size_t budget = (size_t)(r.w / g->char_w + 8) * 4;
+        if (l == line && v->cursor >= at && v->cursor - at > budget)
+            budget = v->cursor - at;
+        size_t visible = min_size(end - at, min_size(budget, 8192));
         while (visible && at + visible < end &&
                ((unsigned char)parse_buffer_byte(b, at + visible) & 0xc0u) == 0x80u)
             visible--;
@@ -223,7 +274,8 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
 
             if (idx == e->active && l == line) {
                 float cx = x + width(g, s.data, min_size(v->cursor - at, s.len));
-                fill(g, (SDL_FRect){cx, y + 1, 1.5f, g->row_h - 2}, 4);
+                if (g->prompt == PROMPT_NONE)
+                    caret(g, cx, y);
             }
         }
         parse_string_destroy(&s);
@@ -238,7 +290,10 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     snprintf(status, sizeof status, " %s%s   %zu:%zu   UTF-8", parse_buffer_dirty(b) ? "* " : "",
              basename_parse(parse_buffer_name(b)), line + 1,
              v->cursor - parse_buffer_line_start(b, line) + 1);
+    SDL_Rect status_clip = {(int)r.x, (int)status_y, (int)r.w, (int)g->row_h};
+    SDL_SetRenderClipRect(g->renderer, &status_clip);
     label(g, r.x + 2, status_y, status, 2);
+    SDL_SetRenderClipRect(g->renderer, NULL);
     color(g, col(g, 3));
     SDL_RenderLine(g->renderer, r.x + r.w - 1, r.y, r.x + r.w - 1, r.y + r.h);
 }
@@ -359,10 +414,7 @@ static void draw(Gui *g) {
         label(g, 4, fh - mini, p, 4);
         float x = 4 + width(g, p, strlen(p));
         label(g, x, fh - mini, g->input.data, 2);
-        fill(g,
-             (SDL_FRect){x + width(g, g->input.data ? g->input.data : "", g->input.len),
-                         fh - mini + 1, 1, g->row_h - 2},
-             4);
+        caret(g, x + width(g, g->input.data ? g->input.data : "", g->input.len), fh - mini);
         for (size_t i = 0; i < n; i++) {
             float y = fh - mini + (float)(i + 1) * g->row_h;
             if ((int)i == g->candidate)
@@ -373,7 +425,8 @@ static void draw(Gui *g) {
         label(g, 4, fh - mini,
               g->e->pending_keys.len ? g->e->pending_keys.data : g->e->message.data, 3);
     const char *capture = getenv("PARSE_SMOKE_SCREENSHOT");
-    if (capture && *capture) {
+    if (!g->captured && capture && *capture) {
+        g->captured = true;
         SDL_Surface *shot = SDL_RenderReadPixels(g->renderer, NULL);
         if (shot) {
             SDL_SaveBMP(shot, capture);
@@ -1024,10 +1077,31 @@ static void event(Gui *g, SDL_Event *ev) {
     case SDL_EVENT_WINDOW_EXPOSED:
         g->redraw = true;
         break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        parse_string_destroy(&g->preedit);
+        g->redraw = true;
+        break;
+    case SDL_EVENT_TEXT_EDITING: {
+        const char *text = ev->edit.text ? ev->edit.text : "";
+        if (parse_string_set(&g->preedit, text, strlen(text)))
+            parse_string_destroy(&g->preedit);
+        g->redraw = true;
+        g->follow = true;
+        break;
+    }
     case SDL_EVENT_KEY_DOWN:
+        if (g->preedit.len) {
+            if (ev->key.key == SDLK_ESCAPE) {
+                SDL_ClearComposition(g->window);
+                parse_string_destroy(&g->preedit);
+                g->redraw = true;
+            }
+            break;
+        }
         key(g, &ev->key);
         break;
     case SDL_EVENT_TEXT_INPUT:
+        parse_string_destroy(&g->preedit);
         if (g->suppress[0] && !strcmp(g->suppress, ev->text.text)) {
             g->suppress[0] = 0;
             break;
@@ -1064,6 +1138,7 @@ static void event(Gui *g, SDL_Event *ev) {
                        p = parse_buffer_line_start(v->buffer, line),
                        end = parse_buffer_line_end(v->buffer, line);
                 float gutter = g->e->numbers == PARSE_NUMBERS_OFF ? 8 : 7 * g->char_w;
+                p = line_origin(v->buffer, p, end, v->left_byte);
                 float local = x - r.x - gutter;
                 size_t n = local > 0 ? (size_t)(local / g->char_w) : 0;
                 while (n-- && p < end)
@@ -1129,6 +1204,45 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     draw(&g);
     int exit_code = 0;
     if (smoke) {
+        if (parse_editor_new(e, NULL))
+            exit_code = 1;
+        else {
+            ParseBuffer *doc = parse_editor_view(e)->buffer;
+            SDL_Event compose = {.edit = {.type = SDL_EVENT_TEXT_EDITING, .text = "ni"}};
+            SDL_Event enter = {.key = {.type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN}};
+            SDL_Event commit = {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = "\xe4\xbd\xa0"}};
+            event(&g, &compose);
+            event(&g, &enter);
+            draw(&g);
+            if (!g.preedit.len || parse_buffer_dirty(doc) || parse_buffer_size(doc))
+                exit_code = 1;
+            event(&g, &commit);
+            if (g.preedit.len || parse_buffer_size(doc) != 3 ||
+                parse_editor_command(e, "undo", NULL) || parse_buffer_size(doc))
+                exit_code = 1;
+            begin_prompt(&g, PROMPT_SEARCH);
+            event(&g, &compose);
+            draw(&g);
+            event(&g, &commit);
+            if (g.preedit.len || g.input.len != 3 || parse_buffer_size(doc))
+                exit_code = 1;
+            g.prompt = PROMPT_NONE;
+            parse_string_destroy(&g.input);
+            char long_line[10002];
+            for (size_t i = 0; i < sizeof long_line; i += 3)
+                memcpy(long_line + i, "\xe4\xbd\xa0", 3);
+            if (parse_editor_insert(e, long_line, sizeof long_line))
+                exit_code = 1;
+            draw(&g);
+            ParseView *view = parse_editor_view(e);
+            if (!view->left_byte || view->left_byte % 3 || view->left_byte > view->cursor ||
+                view->cursor - view->left_byte > 4096)
+                exit_code = 1;
+            view->cursor = 0;
+            draw(&g);
+            if (view->left_byte)
+                exit_code = 1;
+        }
         ParseLineNumbers initial = e->numbers;
         bool light = e->light;
         int size = e->font_size;
@@ -1189,6 +1303,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
 #endif
     SDL_StopTextInput(g.window);
     parse_string_destroy(&g.input);
+    parse_string_destroy(&g.preedit);
 #ifdef PARSE_HAVE_TTF
     if (g.font)
         TTF_CloseFont(g.font);

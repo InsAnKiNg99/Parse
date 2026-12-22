@@ -6,7 +6,7 @@
 typedef enum { PARSE_NUMBERS_OFF, PARSE_NUMBERS_ABSOLUTE, PARSE_NUMBERS_RELATIVE } ParseLineNumbers;
 typedef struct {
     ParseBuffer *buffer;
-    size_t cursor, mark, top_line;
+    size_t cursor, mark, top_line, left_byte;
     bool selecting;
 } ParseView;
 typedef struct {

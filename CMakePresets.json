@@ -3,8 +3,9 @@
   "configurePresets": [
     {"name":"debug","generator":"Ninja","binaryDir":"${sourceDir}/build/debug","cacheVariables":{"CMAKE_BUILD_TYPE":"Debug"}},
     {"name":"release","generator":"Ninja","binaryDir":"${sourceDir}/build/release","cacheVariables":{"CMAKE_BUILD_TYPE":"Release"}},
+    {"name":"size","inherits":"release","binaryDir":"${sourceDir}/build/size","cacheVariables":{"CMAKE_BUILD_TYPE":"MinSizeRel"}},
     {"name":"sanitized","inherits":"debug","binaryDir":"${sourceDir}/build/sanitized","cacheVariables":{"PARSE_SANITIZE":"ON","PARSE_GUI":"OFF"}}
   ],
-  "buildPresets":[{"name":"debug","configurePreset":"debug"},{"name":"release","configurePreset":"release"},{"name":"sanitized","configurePreset":"sanitized"}],
-  "testPresets":[{"name":"debug","configurePreset":"debug","output":{"outputOnFailure":true}},{"name":"release","configurePreset":"release","output":{"outputOnFailure":true}},{"name":"sanitized","configurePreset":"sanitized","output":{"outputOnFailure":true}}]
+  "buildPresets":[{"name":"debug","configurePreset":"debug"},{"name":"release","configurePreset":"release"},{"name":"size","configurePreset":"size"},{"name":"sanitized","configurePreset":"sanitized"}],
+  "testPresets":[{"name":"debug","configurePreset":"debug","output":{"outputOnFailure":true}},{"name":"release","configurePreset":"release","output":{"outputOnFailure":true}},{"name":"size","configurePreset":"size","output":{"outputOnFailure":true}},{"name":"sanitized","configurePreset":"sanitized","output":{"outputOnFailure":true}}]
 }

@@ -8,3 +8,4 @@
 - TOML settings, directory listing/operations, static package dependency planner.
 - Linux and Windows CI, signed package transactions, offline rollback and source preview.
 - Portable settings, keyboard customization and eight color overrides.
+- Input method previews, horizontal cursor tracking, size preset and staged development builds.

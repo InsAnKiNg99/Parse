@@ -167,3 +167,11 @@ if(TARGET parse-pkg AND BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_store.py" $<TARGET_FILE:parse-pkg> "${PARSE_OPENSSL}")
   endif()
 endif()
+
+# Include source notices and usage instructions in development archives.
+install(FILES README.md SECURITY.md DESTINATION share/parse)
+install(DIRECTORY docs examples DESTINATION share/parse)
+foreach(dependency IN ITEMS s7 tomlc17 tree-sitter tree-sitter-c)
+  install(FILES "vendor/${dependency}/LICENSE" DESTINATION "share/parse/vendor/${dependency}")
+endforeach()
+install(FILES vendor/utf8proc/LICENSE.md DESTINATION share/parse/vendor/utf8proc)

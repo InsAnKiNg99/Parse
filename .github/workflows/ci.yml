@@ -18,9 +18,23 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - run: cmake --preset debug
-      - run: cmake --build --preset debug --parallel 2
-      - run: ctest --preset debug
+      - run: cmake --preset size
+      - run: cmake --build --preset size --parallel 2
+      - run: ctest --preset size
+      - name: Verify staged Linux build and preserve executable permissions
+        shell: bash
+        run: |
+          cmake --install build/size --prefix "$PWD/stage" --strip
+          SDL_VIDEODRIVER=dummy stage/bin/parse --portable --software --smoke-test
+          stage/bin/parse-pkg --help
+          python3 benchmarks/linux_baseline.py stage
+          cd stage
+          cmake -E tar czf ../parse-linux-x86_64.tar.gz bin include share
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parse-linux-x86_64
+          path: parse-linux-x86_64.tar.gz
+          if-no-files-found: error
   windows:
     runs-on: windows-latest
     steps:
@@ -38,4 +52,16 @@ jobs:
           update: true
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-openssl
       - shell: msys2 {0}
-        run: cmake --preset debug && cmake --build --preset debug --parallel 2 && ctest --preset debug
+        run: |
+          set -e
+          cmake --preset size
+          cmake --build --preset size --parallel 2
+          ctest --preset size
+          cmake --install build/size --prefix "$PWD/stage" --strip
+          SDL_VIDEODRIVER=dummy stage/bin/parse.exe --portable --software --smoke-test
+          stage/bin/parse-pkg.exe --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parse-windows-ucrt64
+          path: stage/
+          if-no-files-found: error
