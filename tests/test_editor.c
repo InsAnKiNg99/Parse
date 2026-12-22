@@ -7,6 +7,13 @@
             return 1;                                                                              \
         }                                                                                          \
     } while (0)
+static int calls;
+static ParseStatus recursive(ParseEditor *e, const char *path) {
+    calls++;
+    if (!strcmp(path, "hook-test.txt") && e->running_after_save)
+        return parse_editor_command(e, "save-buffer", NULL);
+    return PARSE_OK;
+}
 int main(void) {
     ParseEditor e;
     CHECK(parse_editor_init(&e) == PARSE_OK);
@@ -29,6 +36,22 @@ int main(void) {
           e.numbers == PARSE_NUMBERS_RELATIVE);
     CHECK(parse_editor_option(&e, "font-size", "100") == PARSE_INVALID);
     CHECK(parse_editor_close_view(&e) == PARSE_OK && e.view_count == 1);
+    ParseString option = {0};
+    CHECK(parse_editor_get_option(&e, "line-numbers", &option) == PARSE_OK &&
+          !strcmp(option.data, "relative"));
+    CHECK(parse_editor_get_option(&e, "unknown", &option) == PARSE_NOTFOUND);
+    parse_string_destroy(&option);
+    ParseCommand hook = {"recursive", "Test a recursive save", recursive};
+    CHECK(parse_editor_register(&e, &hook) == PARSE_OK);
+    CHECK(parse_editor_after_save(&e, "unknown") == PARSE_NOTFOUND);
+    CHECK(parse_editor_after_save(&e, "save-buffer") == PARSE_CONFLICT);
+    CHECK(parse_editor_after_save(&e, "recursive") == PARSE_OK);
+    CHECK(parse_editor_command(&e, "save-buffer", NULL) == PARSE_INVALID && !calls);
+    CHECK(parse_editor_command(&e, "save-buffer", "hook-test.txt") == PARSE_OK);
+    CHECK(calls == 1 && !e.running_after_save && strstr(e.message.data, "failed"));
+    CHECK(parse_editor_after_save(&e, NULL) == PARSE_OK);
+    CHECK(parse_editor_command(&e, "save-buffer", NULL) == PARSE_OK && calls == 1);
+    remove("hook-test.txt");
     parse_editor_destroy(&e);
     puts("editor tests passed");
     return 0;

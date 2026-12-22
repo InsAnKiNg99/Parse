@@ -16,3 +16,19 @@ The interpreter and registered callbacks live on the main thread; always treat c
 Include `parse/extension.h`, implement `int parse_extension_init(const ParseExtensionApi *api)`, check ABI version and struct size, register commands through the supplied interface. Zero means success. Code executed through libtcc has the same privileges and address-space access as Parse.
 
 This experimental interface targets libtcc 0.9.27's two-argument relocation API. Configure a trusted shared library via PARSE_LIBTCC, its runtime root via PARSE_TCC_ROOT (if required), and SDK include directory via PARSE_SDK (defaults to ./include). Run `M-x compile-trusted-extension yes` only on reviewed code. Runtime ABI compatibility with other versions is not claimed. No hot-unload while callbacks may exist.
+
+## Inspect settings and respond to saves
+
+`get-option` returns an integer for `font-size` and strings for `theme`, `line-numbers` and the eight `color-*` options. A color returned as `"default"` inherits the selected theme. Unknown options signal a Scheme error. The command palette also supports `M-x describe-variable color-accent`.
+
+```scheme
+(define saved-files '())
+(register-command! 'record-save "Remember a successfully written file"
+  (lambda (path) (set! saved-files (cons path saved-files))))
+(after-save! 'record-save)
+(get-option 'font-size)
+```
+
+A successful `save-buffer` invokes the selected command synchronously with the saved path. The path may be relative. Failed writes skip the callback. There is one callback per editor. Calling `after-save!` again replaces the selection, and `(after-save! #f)` clears it. Register the command first. Use a Scheme function that calls several procedures if you want multiple actions.
+
+Recursive saves from a callback are rejected. If a callback fails, the file has already been saved and Parse displays a separate warning. Any buffer edits made by the callback are new unsaved edits. Hooks are for trusted code and run on the editor thread.

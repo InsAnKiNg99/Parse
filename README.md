@@ -12,7 +12,7 @@ A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 - Multiple buffers and split panes sharing document text.
 - SDL3 frontend with hardware/software renderer selection; SDL3_ttf provides font rendering when installed.
 - Emacs-inspired prefix key sequences, command palette, help prompts, and runtime settings.
-- Embedded s7 Scheme: evaluation, buffer access, command registration, keybindings and settings.
+- Embedded s7 Scheme with evaluation, buffer access, registered commands, keybindings, option inspection and after-save callbacks.
 - C Tree-sitter parser, incremental reparse, syntax colors and syntax node inspection/selection.
 - Asynchronous external processes with bounded captured output and cancellation.
 - TinyCC compile/run and trusted libtcc 0.9.27 in-memory C extension SDK.

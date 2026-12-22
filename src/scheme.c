@@ -53,6 +53,27 @@ static s7_pointer option(s7_scheme *sc, s7_pointer args) {
     }
     return status(sc, k && s ? parse_editor_option(active, k, s) : PARSE_INVALID);
 }
+static s7_pointer get_option(s7_scheme *sc, s7_pointer args) {
+    const char *k = name(s7_car(args));
+    if (!k)
+        return status(sc, PARSE_INVALID);
+    if (!strcmp(k, "font-size"))
+        return s7_make_integer(sc, active->font_size);
+    ParseString value = {0};
+    ParseStatus r = parse_editor_get_option(active, k, &value);
+    if (r)
+        return status(sc, r);
+    s7_pointer result = s7_make_string(sc, value.data);
+    parse_string_destroy(&value);
+    return result;
+}
+static s7_pointer after_save(s7_scheme *sc, s7_pointer args) {
+    s7_pointer target = s7_car(args);
+    const char *command = name(target);
+    if (!command && target != s7_f(sc))
+        return status(sc, PARSE_INVALID);
+    return status(sc, parse_editor_after_save(active, command));
+}
 static s7_pointer bind(s7_scheme *sc, s7_pointer args) {
     const char *k = name(s7_car(args)), *c = name(s7_cadr(args));
     return status(sc, k && c ? parse_editor_bind(active, k, c) : PARSE_INVALID);
@@ -133,6 +154,9 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
     s7_scheme *sc = s->sc;
     s7_define_function(sc, "buffer-text", get_text, 0, 0, false, "Return current buffer contents");
     s7_define_function(sc, "insert-text!", insert, 1, 0, false, "Insert a UTF-8 string");
+    s7_define_function(sc, "get-option", get_option, 1, 0, false, "Read a built-in option");
+    s7_define_function(sc, "after-save!", after_save, 1, 0, false,
+                       "Set the command invoked with the saved path, or #f to clear");
     s7_define_function(sc, "set-option!", option, 2, 0, false, "Set a built-in option");
     s7_define_function(sc, "define-key!", bind, 2, 0, false, "Bind a key sequence to a command");
     s7_define_function(sc, "execute-command", execute, 1, 1, false, "Execute a registered command");

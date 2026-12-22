@@ -58,6 +58,34 @@ ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *s)
     }
     return PARSE_NOTFOUND;
 }
+ParseStatus parse_editor_get_option(const ParseEditor *e, const char *name, ParseString *out) {
+    if (!name || !out)
+        return PARSE_INVALID;
+    char value[32];
+    const char *s = NULL;
+    if (!strcmp(name, "font-size")) {
+        snprintf(value, sizeof value, "%d", e->font_size);
+        s = value;
+    } else if (!strcmp(name, "line-numbers"))
+        s = e->numbers == PARSE_NUMBERS_OFF        ? "off"
+            : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
+                                                   : "absolute";
+    else if (!strcmp(name, "theme"))
+        s = e->light ? "light" : "dark";
+    else if (!strncmp(name, "color-", 6)) {
+        for (int i = 0; i < PARSE_COLOR_COUNT; i++) {
+            if (strcmp(name + 6, parse_color_names[i]))
+                continue;
+            if (e->colors[i]) {
+                snprintf(value, sizeof value, "#%06x", (unsigned)(e->colors[i] - 1));
+                s = value;
+            } else
+                s = "default";
+            break;
+        }
+    }
+    return s ? parse_string_set(out, s, strlen(s)) : PARSE_NOTFOUND;
+}
 static size_t shift(size_t pos, size_t at, size_t len, size_t n) {
     if (pos < at)
         return pos;
@@ -240,7 +268,39 @@ static ParseStatus cmd_new(ParseEditor *e, const char *a) {
     (void)a;
     return parse_editor_new(e, NULL);
 }
-static ParseStatus cmd_save(ParseEditor *e, const char *a) { return parse_buffer_save(buf(e), a); }
+ParseStatus parse_editor_after_save(ParseEditor *e, const char *command) {
+    if (!command) {
+        parse_string_destroy(&e->after_save);
+        return PARSE_OK;
+    }
+    if (!strcmp(command, "save-buffer"))
+        return PARSE_CONFLICT;
+    for (size_t i = 0; i < e->commands.len; i++) {
+        ParseCommand *c = parse_vector_at(&e->commands, i);
+        if (!strcmp(c->name, command))
+            return parse_string_set(&e->after_save, command, strlen(command));
+    }
+    return PARSE_NOTFOUND;
+}
+static ParseStatus cmd_save(ParseEditor *e, const char *a) {
+    if (e->running_after_save)
+        return PARSE_CONFLICT;
+    ParseBuffer *b = buf(e);
+    ParseStatus r = parse_buffer_save(b, a);
+    if (r)
+        return r;
+    /* The write is committed. A hook failure must not be reported as a failed save. */
+    if (e->after_save.len) {
+        e->running_after_save = true;
+        r = parse_editor_command(e, e->after_save.data, parse_buffer_path(b));
+        e->running_after_save = false;
+    }
+    parse_editor_message(e, r ? "Saved. After-save command failed."
+                            : parse_buffer_dirty(b)
+                                ? "Saved. After-save command changed the buffer."
+                                : "Saved");
+    return PARSE_OK;
+}
 static ParseStatus cmd_next(ParseEditor *e, const char *a) {
     (void)a;
     for (size_t i = 0; i < e->buffers.len; i++)
@@ -513,4 +573,5 @@ void parse_editor_destroy(ParseEditor *e) {
     parse_string_destroy(&e->message);
     parse_string_destroy(&e->pending_keys);
     parse_string_destroy(&e->portable_settings);
+    parse_string_destroy(&e->after_save);
 }

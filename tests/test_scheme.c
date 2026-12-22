@@ -1,3 +1,4 @@
+#include "parse/platform.h"
 #include "parse/scheme.h"
 #include <string.h>
 #define CHECK(x)                                                                                   \
@@ -24,6 +25,27 @@ int main(void) {
     CHECK(parse_buffer_size(parse_editor_view(&e)->buffer) == 3);
     CHECK(parse_scheme_eval(&e, "(error 'test \"expected error\")", &out) == PARSE_INVALID);
     CHECK(parse_scheme_eval(&e, "(+ 1 2)", &out) == PARSE_OK && !strcmp(out.data, "3"));
+    CHECK(parse_scheme_eval(&e, "(get-option 'line-numbers)", &out) == PARSE_OK &&
+          !strcmp(out.data, "\"relative\""));
+    CHECK(parse_scheme_eval(&e, "(+ 1 (get-option 'font-size))", &out) == PARSE_OK &&
+          !strcmp(out.data, "17"));
+    CHECK(parse_scheme_eval(&e,
+                            "(set-option! 'color-accent \"#1122FF\") (get-option 'color-accent)",
+                            &out) == PARSE_OK &&
+          !strcmp(out.data, "\"#1122ff\""));
+    CHECK(parse_scheme_eval(&e, "(get-option 'missing)", &out) == PARSE_INVALID);
+    CHECK(parse_scheme_eval(&e,
+                            "(define saved-path #f) "
+                            "(register-command! 'note-save \"Remember path\" (lambda (path) (set! "
+                            "saved-path path))) "
+                            "(after-save! 'note-save)",
+                            &out) == PARSE_OK);
+    CHECK(parse_editor_command(&e, "save-buffer", "scheme-save.txt") == PARSE_OK);
+    CHECK(parse_scheme_eval(&e, "saved-path", &out) == PARSE_OK &&
+          !strcmp(out.data, "\"scheme-save.txt\""));
+    CHECK(parse_read_file("scheme-save.txt", &out) == PARSE_OK && !strcmp(out.data, "hi!"));
+    CHECK(parse_scheme_eval(&e, "(after-save! #f)", &out) == PARSE_OK && !e.after_save.len);
+    remove("scheme-save.txt");
     parse_string_destroy(&out);
     parse_scheme_destroy(&e);
     parse_editor_destroy(&e);

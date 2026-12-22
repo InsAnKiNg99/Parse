@@ -620,21 +620,15 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
     if (!strcmp(cmd, "describe-variable")) {
-        char s[100];
-        if (!strcmp(arg, "line-numbers"))
-            snprintf(s, sizeof s, "line-numbers: %s",
-                     g->e->numbers == PARSE_NUMBERS_OFF        ? "off"
-                     : g->e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
-                                                               : "absolute");
-        else if (!strcmp(arg, "font-size"))
-            snprintf(s, sizeof s, "font-size: %d (8–48)", g->e->font_size);
-        else if (!strcmp(arg, "theme"))
-            snprintf(s, sizeof s, "theme: %s", g->e->light ? "light" : "dark");
-        else {
-            report(g, PARSE_NOTFOUND, NULL);
-            return;
+        ParseString value = {0};
+        ParseStatus r = parse_editor_get_option(g->e, arg, &value);
+        if (!r) {
+            char description[128];
+            snprintf(description, sizeof description, "%s: %s", arg, value.data);
+            parse_editor_message(g->e, description);
         }
-        parse_editor_message(g->e, s);
+        report(g, r, NULL);
+        parse_string_destroy(&value);
         return;
     }
 #ifdef PARSE_HAVE_PACKAGE_TOOL
@@ -859,11 +853,12 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
 #endif
+    bool quitting = !strcmp(cmd, "quit");
     ParseStatus r = parse_editor_command(g->e, cmd, arg);
-    if (r == PARSE_CONFLICT && !strcmp(cmd, "quit"))
+    if (r == PARSE_CONFLICT && quitting)
         begin_prompt(g, PROMPT_QUIT);
     else
-        report(g, r, r == PARSE_OK && !strcmp(cmd, "save-buffer") ? "Saved" : NULL);
+        report(g, r, NULL);
 }
 static void submit(Gui *g) {
     Prompt p = g->prompt;
