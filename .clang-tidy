@@ -1,0 +1,3 @@
+Checks: '-*,bugprone-*,cert-*,clang-analyzer-*,portability-*'
+WarningsAsErrors: ''
+HeaderFilterRegex: '^.*include/parse/.*'

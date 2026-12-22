@@ -1,0 +1,466 @@
+#include "parse/buffer.h"
+#include "parse/platform.h"
+#include "utf8proc.h"
+#include <string.h>
+enum { HISTORY_LIMIT = 16 * 1024 * 1024 };
+typedef struct {
+    size_t at;
+    ParseString old, new;
+    uint64_t before, after;
+} Edit;
+struct ParseBuffer {
+    char *data;
+    size_t cap, lo, hi;
+    size_t *lines;
+    size_t line_count, line_cap;
+    ParseString path, name;
+    bool generated;
+    bool crlf, bom;
+    Edit *history;
+    size_t history_len, history_cap, history_pos, history_bytes;
+    uint64_t revision, state, saved, next_state;
+};
+bool parse_utf8_valid(const char *text, size_t len) {
+    if (!text && len)
+        return false;
+    size_t i = 0;
+    while (i < len) {
+        utf8proc_int32_t cp;
+        utf8proc_ssize_t n = utf8proc_iterate((const utf8proc_uint8_t *)text + i,
+                                              (utf8proc_ssize_t)(len - i > 4 ? 4 : len - i), &cp);
+        if (n <= 0 || cp == 0)
+            return false;
+        i += (size_t)n;
+    }
+    return true;
+}
+static size_t size(const ParseBuffer *b) { return b->cap - (b->hi - b->lo); }
+size_t parse_buffer_size(const ParseBuffer *b) { return b ? size(b) : 0; }
+uint64_t parse_buffer_revision(const ParseBuffer *b) { return b->revision; }
+bool parse_buffer_dirty(const ParseBuffer *b) { return b->state != b->saved; }
+bool parse_buffer_crlf(const ParseBuffer *b) { return b->crlf; }
+const char *parse_buffer_path(const ParseBuffer *b) { return b->path.data ? b->path.data : ""; }
+char parse_buffer_byte(const ParseBuffer *b, size_t at) {
+    if (at >= size(b))
+        return 0;
+    return b->data[at < b->lo ? at : at + (b->hi - b->lo)];
+}
+static bool boundary(const ParseBuffer *b, size_t pos) {
+    return pos <= size(b) &&
+           (pos == size(b) || ((unsigned char)parse_buffer_byte(b, pos) & 0xc0u) != 0x80u);
+}
+ParseStatus parse_buffer_copy(const ParseBuffer *b, size_t at, size_t len, ParseString *out) {
+    if (!b || !out || at > size(b) || len > size(b) - at)
+        return PARSE_INVALID;
+    ParseString t = {0};
+    size_t n = at < b->lo ? b->lo - at : 0;
+    if (n > len)
+        n = len;
+    ParseStatus r = parse_string_append(&t, n ? b->data + at : "", n);
+    if (!r && len > n)
+        r = parse_string_append(&t, b->data + at + n + (b->hi - b->lo), len - n);
+    if (r) {
+        parse_string_destroy(&t);
+        return r;
+    }
+    parse_string_destroy(out);
+    *out = t;
+    return PARSE_OK;
+}
+static void edit_free(Edit *e) {
+    parse_string_destroy(&e->old);
+    parse_string_destroy(&e->new);
+}
+static void clear_history(ParseBuffer *b) {
+    for (size_t i = 0; i < b->history_len; i++)
+        edit_free(&b->history[i]);
+    b->history_len = b->history_pos = b->history_bytes = 0;
+}
+static void destroy_fields(ParseBuffer *b) {
+    clear_history(b);
+    parse_free(b->history);
+    parse_free(b->data);
+    parse_free(b->lines);
+    parse_string_destroy(&b->path);
+    parse_string_destroy(&b->name);
+}
+ParseBuffer *parse_buffer_create(void) {
+    ParseBuffer *b = parse_alloc(sizeof *b);
+    if (!b)
+        return NULL;
+    *b = (ParseBuffer){0};
+    b->cap = 256;
+    b->hi = b->cap;
+    b->data = parse_alloc(b->cap);
+    b->lines = parse_alloc(16 * sizeof *b->lines);
+    if (!b->data || !b->lines) {
+        destroy_fields(b);
+        parse_free(b);
+        return NULL;
+    }
+    b->line_cap = 16;
+    b->line_count = 1;
+    b->lines[0] = 0;
+    return b;
+}
+void parse_buffer_destroy(ParseBuffer *b) {
+    if (b) {
+        destroy_fields(b);
+        parse_free(b);
+    }
+}
+static ParseStatus reserve_gap(ParseBuffer *b, size_t needed) {
+    size_t gap = b->hi - b->lo;
+    if (gap >= needed)
+        return PARSE_OK;
+    size_t target;
+    if (!parse_add_size(size(b), needed, &target))
+        return PARSE_NOMEM;
+    size_t cap = b->cap;
+    while (cap < target) {
+        if (cap > SIZE_MAX / 2) {
+            cap = target;
+            break;
+        }
+        cap *= 2;
+    }
+    char *p = parse_alloc(cap);
+    if (!p)
+        return PARSE_NOMEM;
+    size_t tail = b->cap - b->hi;
+    memcpy(p, b->data, b->lo);
+    memcpy(p + cap - tail, b->data + b->hi, tail);
+    parse_free(b->data);
+    b->data = p;
+    b->hi = cap - tail;
+    b->cap = cap;
+    return PARSE_OK;
+}
+static void move_gap(ParseBuffer *b, size_t at) {
+    if (at < b->lo) {
+        size_t n = b->lo - at;
+        memmove(b->data + b->hi - n, b->data + at, n);
+        b->lo -= n;
+        b->hi -= n;
+    } else if (at > b->lo) {
+        size_t n = at - b->lo;
+        memmove(b->data + b->lo, b->data + b->hi, n);
+        b->lo += n;
+        b->hi += n;
+    }
+}
+static size_t upper_line(const ParseBuffer *b, size_t p) {
+    size_t lo = 0, hi = b->line_count;
+    while (lo < hi) {
+        size_t m = lo + (hi - lo) / 2;
+        if (b->lines[m] <= p)
+            lo = m + 1;
+        else
+            hi = m;
+    }
+    return lo;
+}
+size_t parse_buffer_line_count(const ParseBuffer *b) { return b->line_count; }
+size_t parse_buffer_line_at(const ParseBuffer *b, size_t p) {
+    return upper_line(b, p > size(b) ? size(b) : p) - 1;
+}
+size_t parse_buffer_line_start(const ParseBuffer *b, size_t line) {
+    return line < b->line_count ? b->lines[line] : size(b);
+}
+size_t parse_buffer_line_end(const ParseBuffer *b, size_t line) {
+    size_t end = line + 1 < b->line_count ? b->lines[line + 1] - 1 : size(b);
+    if (end > parse_buffer_line_start(b, line) && parse_buffer_byte(b, end - 1) == '\r')
+        end--;
+    return end;
+}
+static ParseStatus prepare_edit(ParseBuffer *b, size_t at, size_t len, const char *text, size_t n,
+                                size_t *first, size_t *last, size_t *add) {
+    if (at > size(b) || len > size(b) - at || !boundary(b, at) || !boundary(b, at + len) ||
+        !parse_utf8_valid(text, n))
+        return PARSE_INVALID;
+    size_t new_size;
+    if (!parse_add_size(size(b) - len, n, &new_size))
+        return PARSE_NOMEM;
+    (void)new_size;
+    *first = upper_line(b, at);
+    *last = upper_line(b, at + len);
+    *add = 0;
+    for (size_t i = 0; i < n; i++)
+        if (text[i] == '\n')
+            (*add)++;
+    size_t total;
+    if (!parse_add_size(b->line_count - (*last - *first), *add, &total))
+        return PARSE_NOMEM;
+    if (total > b->line_cap) {
+        size_t cap = b->line_cap;
+        while (cap < total) {
+            if (cap > SIZE_MAX / 2) {
+                cap = total;
+                break;
+            }
+            cap *= 2;
+        }
+        size_t bytes;
+        if (!parse_mul_size(cap, sizeof(size_t), &bytes))
+            return PARSE_NOMEM;
+        size_t *p = parse_realloc(b->lines, bytes);
+        if (!p)
+            return PARSE_NOMEM;
+        b->lines = p;
+        b->line_cap = cap;
+    }
+    return reserve_gap(b, n > len ? n - len : 0);
+}
+static void apply_edit(ParseBuffer *b, size_t at, size_t len, const char *text, size_t n,
+                       size_t first, size_t last, size_t add) {
+    size_t tail = b->line_count - last;
+    memmove(b->lines + first + add, b->lines + last, tail * sizeof *b->lines);
+    for (size_t i = first + add; i < first + add + tail; i++)
+        b->lines[i] = b->lines[i] - len + n;
+    size_t j = first;
+    for (size_t i = 0; i < n; i++)
+        if (text[i] == '\n')
+            b->lines[j++] = at + i + 1;
+    b->line_count = first + add + tail;
+    move_gap(b, at);
+    b->hi += len;
+    if (n)
+        memcpy(b->data + b->lo, text, n);
+    b->lo += n;
+    b->revision++;
+}
+static ParseStatus raw_edit(ParseBuffer *b, size_t at, size_t len, const char *s, size_t n) {
+    size_t first, last, add;
+    ParseStatus r = prepare_edit(b, at, len, s, n, &first, &last, &add);
+    if (!r)
+        apply_edit(b, at, len, s, n, first, last, add);
+    return r;
+}
+ParseStatus parse_buffer_replace(ParseBuffer *b, size_t at, size_t len, const char *text,
+                                 size_t n) {
+    if (!b || b->generated || (!text && n))
+        return PARSE_INVALID;
+    if (!n && !len)
+        return at <= size(b) ? PARSE_OK : PARSE_INVALID;
+    size_t first, last, add;
+    ParseStatus r = prepare_edit(b, at, len, text, n, &first, &last, &add);
+    if (r)
+        return r;
+    size_t bytes;
+    bool retain = parse_add_size(len, n, &bytes) && bytes <= HISTORY_LIMIT;
+    Edit e = {.at = at, .before = b->state, .after = b->next_state + 1};
+    if (retain) {
+        r = parse_buffer_copy(b, at, len, &e.old);
+        if (!r)
+            r = parse_string_append(&e.new, text, n);
+        if (r) {
+            edit_free(&e);
+            return r;
+        }
+        if (b->history_pos == b->history_cap) {
+            size_t cap = b->history_cap ? b->history_cap * 2 : 32, total;
+            if (cap < b->history_cap || !parse_mul_size(cap, sizeof(Edit), &total)) {
+                edit_free(&e);
+                return PARSE_NOMEM;
+            }
+            Edit *p = parse_realloc(b->history, total);
+            if (!p) {
+                edit_free(&e);
+                return PARSE_NOMEM;
+            }
+            b->history = p;
+            b->history_cap = cap;
+        }
+        while (b->history_len > b->history_pos) {
+            Edit *z = &b->history[--b->history_len];
+            b->history_bytes -= z->old.len + z->new.len;
+            edit_free(z);
+        }
+        while (b->history_len &&
+               (b->history_bytes > HISTORY_LIMIT - bytes || b->history_len >= 65536)) {
+            Edit *z = b->history;
+            b->history_bytes -= z->old.len + z->new.len;
+            edit_free(z);
+            memmove(z, z + 1, (--b->history_len) * sizeof *z);
+            b->history_pos--;
+        }
+        apply_edit(b, at, len, e.new.data, n, first, last, add);
+        b->history[b->history_len++] = e;
+        b->history_pos = b->history_len;
+        b->history_bytes += bytes;
+    } else {
+        clear_history(b);
+        apply_edit(b, at, len, text, n, first, last, add);
+    }
+    b->state = ++b->next_state;
+    return PARSE_OK;
+}
+ParseStatus parse_buffer_undo(ParseBuffer *b, size_t *cursor) {
+    if (!b->history_pos)
+        return PARSE_NOTFOUND;
+    Edit *e = &b->history[b->history_pos - 1];
+    ParseStatus r = raw_edit(b, e->at, e->new.len, e->old.data, e->old.len);
+    if (!r) {
+        b->history_pos--;
+        b->state = e->before;
+        if (cursor)
+            *cursor = e->at + e->old.len;
+    }
+    return r;
+}
+ParseStatus parse_buffer_redo(ParseBuffer *b, size_t *cursor) {
+    if (b->history_pos == b->history_len)
+        return PARSE_NOTFOUND;
+    Edit *e = &b->history[b->history_pos];
+    ParseStatus r = raw_edit(b, e->at, e->old.len, e->new.data, e->new.len);
+    if (!r) {
+        b->history_pos++;
+        b->state = e->after;
+        if (cursor)
+            *cursor = e->at + e->new.len;
+    }
+    return r;
+}
+ParseStatus parse_buffer_open(ParseBuffer *b, const char *path) {
+    ParseString s = {0};
+    ParseStatus r = parse_read_file(path, &s);
+    if (r)
+        return r;
+    ParseBuffer *t = parse_buffer_create();
+    if (!t) {
+        parse_string_destroy(&s);
+        return PARSE_NOMEM;
+    }
+    size_t off = 0;
+    if (s.len >= 3 && !memcmp(s.data, "\xef\xbb\xbf", 3)) {
+        t->bom = true;
+        off = 3;
+    }
+    for (size_t i = off; i < s.len; i++)
+        if (s.data[i] == '\n') {
+            t->crlf = i > off && s.data[i - 1] == '\r';
+            break;
+        }
+    r = raw_edit(t, 0, 0, s.data + off, s.len - off);
+    if (!r)
+        r = parse_string_set(&t->path, path, strlen(path));
+    parse_string_destroy(&s);
+    if (r) {
+        parse_buffer_destroy(t);
+        return r;
+    }
+    t->revision = b->revision + 1;
+    destroy_fields(b);
+    *b = *t;
+    parse_free(t);
+    return PARSE_OK;
+}
+ParseStatus parse_buffer_save(ParseBuffer *b, const char *path) {
+    if (b->generated)
+        return PARSE_UNSUPPORTED;
+    if (!path || !*path)
+        path = parse_buffer_path(b);
+    if (!*path)
+        return PARSE_INVALID;
+    ParseString name = {0}, s = {0}, out = {0};
+    ParseStatus r = parse_string_append(&name, path, strlen(path));
+    if (!r)
+        r = parse_buffer_copy(b, 0, size(b), &s);
+    if (!r && b->bom) {
+        r = parse_string_append(&out, "\xef\xbb\xbf", 3);
+        if (!r)
+            r = parse_string_append(&out, s.data, s.len);
+    }
+    if (!r)
+        r = parse_write_file(name.data, b->bom ? out.data : s.data, b->bom ? out.len : s.len);
+    if (!r) {
+        parse_string_destroy(&b->path);
+        b->path = name;
+        name = (ParseString){0};
+        b->saved = b->state;
+    }
+    parse_string_destroy(&name);
+    parse_string_destroy(&s);
+    parse_string_destroy(&out);
+    return r;
+}
+static size_t decode(const ParseBuffer *b, size_t at, utf8proc_int32_t *cp) {
+    unsigned char data[4];
+    size_t n = size(b) - at;
+    if (n > 4)
+        n = 4;
+    for (size_t i = 0; i < n; i++)
+        data[i] = (unsigned char)parse_buffer_byte(b, at + i);
+    utf8proc_ssize_t got = utf8proc_iterate(data, (utf8proc_ssize_t)n, cp);
+    return got > 0 ? (size_t)got : 1;
+}
+size_t parse_buffer_next(const ParseBuffer *b, size_t p) {
+    if (p >= size(b))
+        return size(b);
+    utf8proc_int32_t prev, cp, state = 0;
+    size_t i = p + decode(b, p, &prev);
+    while (i < size(b)) {
+        size_t k = decode(b, i, &cp);
+        if (utf8proc_grapheme_break_stateful(prev, cp, &state))
+            break;
+        prev = cp;
+        i += k;
+    }
+    return i;
+}
+size_t parse_buffer_prev(const ParseBuffer *b, size_t p) {
+    if (p > size(b))
+        p = size(b);
+    if (!p)
+        return 0;
+    size_t line = parse_buffer_line_at(b, p);
+    size_t i = parse_buffer_line_start(b, line);
+    if (i == p && line)
+        i = parse_buffer_line_start(b, line - 1);
+    while (i < p) {
+        size_t n = parse_buffer_next(b, i);
+        if (n >= p)
+            return i;
+        i = n;
+    }
+    return 0;
+}
+size_t parse_buffer_find(const ParseBuffer *b, size_t start, const char *s, size_t n) {
+    if (!s || !n || n > size(b) || start > size(b) - n)
+        return SIZE_MAX;
+    for (size_t p = start; p <= size(b) - n; p++) {
+        if (!boundary(b, p))
+            continue;
+        size_t j = 0;
+        while (j < n && parse_buffer_byte(b, p + j) == s[j])
+            j++;
+        if (j == n && boundary(b, p + n))
+            return p;
+    }
+    return SIZE_MAX;
+}
+
+bool parse_buffer_generated(const ParseBuffer *b) { return b->generated; }
+const char *parse_buffer_name(const ParseBuffer *b) {
+    return b->name.data ? b->name.data : parse_buffer_path(b);
+}
+ParseStatus parse_buffer_generate(ParseBuffer *b, const char *name, const char *text, size_t len) {
+    if (!b || !name)
+        return PARSE_INVALID;
+    ParseBuffer *t = parse_buffer_create();
+    if (!t)
+        return PARSE_NOMEM;
+    ParseStatus r = raw_edit(t, 0, 0, text, len);
+    if (!r)
+        r = parse_string_set(&t->name, name, strlen(name));
+    if (r) {
+        parse_buffer_destroy(t);
+        return r;
+    }
+    t->generated = true;
+    t->revision = b->revision + 1;
+    destroy_fields(b);
+    *b = *t;
+    parse_free(t);
+    return PARSE_OK;
+}

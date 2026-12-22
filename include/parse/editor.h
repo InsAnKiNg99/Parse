@@ -1,0 +1,57 @@
+#ifndef PARSE_EDITOR_H
+#define PARSE_EDITOR_H
+#include "parse/buffer.h"
+#define PARSE_MAX_VIEWS 16
+#define PARSE_MAX_NODES (2 * PARSE_MAX_VIEWS - 1)
+typedef enum { PARSE_NUMBERS_OFF, PARSE_NUMBERS_ABSOLUTE, PARSE_NUMBERS_RELATIVE } ParseLineNumbers;
+typedef struct {
+    ParseBuffer *buffer;
+    size_t cursor, mark, top_line;
+    bool selecting;
+} ParseView;
+typedef struct {
+    int first, second, view;
+    bool vertical;
+} ParseLayout;
+typedef struct ParseEditor ParseEditor;
+typedef ParseStatus (*ParseCommandFn)(ParseEditor *, const char *);
+typedef struct {
+    const char *name, *doc;
+    ParseCommandFn fn;
+} ParseCommand;
+typedef struct {
+    ParseString sequence, command;
+} ParseBinding;
+struct ParseEditor {
+    ParseVector buffers, commands, bindings;
+    ParseView views[PARSE_MAX_VIEWS];
+    ParseLayout nodes[PARSE_MAX_NODES];
+    int view_count, node_count, active;
+    ParseLineNumbers numbers;
+    int font_size;
+    bool light, quit_requested;
+    ParseString message, pending_keys;
+    void *scheme;
+    void *user_data;
+    void *native_runtime;
+    const char *active_command;
+};
+ParseStatus parse_editor_init(ParseEditor *e);
+void parse_editor_destroy(ParseEditor *e);
+ParseView *parse_editor_view(ParseEditor *e);
+ParseStatus parse_editor_new(ParseEditor *e, const char *path);
+ParseStatus parse_editor_switch(ParseEditor *e, size_t index);
+ParseStatus parse_editor_split(ParseEditor *e, bool vertical);
+ParseStatus parse_editor_close_view(ParseEditor *e);
+ParseStatus parse_editor_replace(ParseEditor *e, size_t at, size_t len, const char *s, size_t n);
+ParseStatus parse_editor_insert(ParseEditor *e, const char *text, size_t n);
+ParseStatus parse_editor_delete(ParseEditor *e, bool backward);
+void parse_editor_move(ParseEditor *e, int direction);
+void parse_editor_line_move(ParseEditor *e, int delta);
+ParseStatus parse_editor_command(ParseEditor *e, const char *name, const char *arg);
+ParseStatus parse_editor_register(ParseEditor *e, const ParseCommand *command);
+ParseStatus parse_editor_bind(ParseEditor *e, const char *sequence, const char *command);
+ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, const char **command);
+ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *value);
+void parse_editor_message(ParseEditor *e, const char *message);
+#endif

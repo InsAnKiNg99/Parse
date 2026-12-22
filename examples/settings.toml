@@ -1,0 +1,5 @@
+[editor]
+line_numbers = "absolute"
+[appearance]
+font_size = 16
+theme = "dark"

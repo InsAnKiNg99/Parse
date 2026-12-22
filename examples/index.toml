@@ -1,0 +1,7 @@
+[[packages]]
+name = "example-theme"
+version = "1.0.0"
+dependencies = [{ name = "theme-tools", minimum = "1.0.0", maximum = "2.0.0" }]
+[[packages]]
+name = "theme-tools"
+version = "1.2.0"

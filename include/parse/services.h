@@ -1,0 +1,29 @@
+#ifndef PARSE_SERVICES_H
+#define PARSE_SERVICES_H
+#include "parse/editor.h"
+#include <SDL3/SDL.h>
+typedef struct {
+    SDL_Process *process;
+    SDL_IOStream *output;
+    ParseString bytes;
+    bool truncated;
+} ParseJob;
+ParseStatus parse_job_start(ParseJob *job, const char *const *argv);
+ParseStatus parse_job_start_command(ParseJob *job, const char *command);
+bool parse_job_poll(ParseJob *job, int *exitcode);
+void parse_job_cancel(ParseJob *job);
+void parse_job_destroy(ParseJob *job);
+ParseStatus parse_job_output(ParseJob *job, ParseString *out);
+typedef struct {
+    ParseString path, name;
+    SDL_PathType type;
+} ParseDirectoryEntry;
+typedef struct {
+    ParseVector entries;
+    ParseString path;
+    ParseBuffer *buffer;
+} ParseDirectory;
+ParseStatus parse_directory_open(ParseDirectory *d, ParseEditor *e, const char *path);
+void parse_directory_destroy(ParseDirectory *d);
+const ParseDirectoryEntry *parse_directory_entry(ParseDirectory *d, size_t line);
+#endif

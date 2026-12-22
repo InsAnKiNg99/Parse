@@ -1,0 +1,499 @@
+#include "parse/editor.h"
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+static ParseBuffer *buf(ParseEditor *e) { return e->views[e->active].buffer; }
+ParseView *parse_editor_view(ParseEditor *e) { return &e->views[e->active]; }
+void parse_editor_message(ParseEditor *e, const char *s) {
+    (void)parse_string_set(&e->message, s, strlen(s));
+}
+static ParseStatus option_numbers(ParseEditor *e, const char *s) {
+    if (!strcmp(s, "absolute"))
+        e->numbers = PARSE_NUMBERS_ABSOLUTE;
+    else if (!strcmp(s, "relative"))
+        e->numbers = PARSE_NUMBERS_RELATIVE;
+    else if (!strcmp(s, "off"))
+        e->numbers = PARSE_NUMBERS_OFF;
+    else
+        return PARSE_INVALID;
+    return PARSE_OK;
+}
+ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *s) {
+    if (!name || !s)
+        return PARSE_INVALID;
+    if (!strcmp(name, "line-numbers"))
+        return option_numbers(e, s);
+    if (!strcmp(name, "theme")) {
+        if (!strcmp(s, "light"))
+            e->light = true;
+        else if (!strcmp(s, "dark"))
+            e->light = false;
+        else
+            return PARSE_INVALID;
+        return PARSE_OK;
+    }
+    if (!strcmp(name, "font-size")) {
+        char *end;
+        long n = strtol(s, &end, 10);
+        if (*end || n < 8 || n > 48)
+            return PARSE_INVALID;
+        e->font_size = (int)n;
+        return PARSE_OK;
+    }
+    return PARSE_NOTFOUND;
+}
+static size_t shift(size_t pos, size_t at, size_t len, size_t n) {
+    if (pos < at)
+        return pos;
+    if (pos <= at + len)
+        return at + n;
+    return pos - len + n;
+}
+static void update_views(ParseEditor *e, ParseBuffer *b, size_t at, size_t len, size_t n) {
+    for (int i = 0; i < e->view_count; i++)
+        if (e->views[i].buffer == b) {
+            e->views[i].cursor = shift(e->views[i].cursor, at, len, n);
+            e->views[i].mark = shift(e->views[i].mark, at, len, n);
+            if (e->views[i].top_line >= parse_buffer_line_count(b))
+                e->views[i].top_line = parse_buffer_line_count(b) - 1;
+        }
+}
+ParseStatus parse_editor_replace(ParseEditor *e, size_t at, size_t len, const char *s, size_t n) {
+    ParseBuffer *b = buf(e);
+    ParseStatus r = parse_buffer_replace(b, at, len, s, n);
+    if (!r)
+        update_views(e, b, at, len, n);
+    return r;
+}
+static void selection(ParseView *v, size_t *at, size_t *len) {
+    *at = v->cursor;
+    *len = 0;
+    if (v->selecting && v->cursor != v->mark) {
+        *at = v->cursor < v->mark ? v->cursor : v->mark;
+        *len = v->cursor > v->mark ? v->cursor - v->mark : v->mark - v->cursor;
+    }
+}
+ParseStatus parse_editor_insert(ParseEditor *e, const char *s, size_t n) {
+    ParseView *v = parse_editor_view(e);
+    size_t at, len;
+    selection(v, &at, &len);
+    ParseStatus r = parse_editor_replace(e, at, len, s, n);
+    if (!r) {
+        v->cursor = at + n;
+        v->selecting = false;
+    }
+    return r;
+}
+ParseStatus parse_editor_delete(ParseEditor *e, bool backward) {
+    ParseView *v = parse_editor_view(e);
+    size_t at, len;
+    selection(v, &at, &len);
+    if (!len) {
+        if (backward) {
+            at = parse_buffer_prev(v->buffer, v->cursor);
+            len = v->cursor - at;
+        } else
+            len = parse_buffer_next(v->buffer, at) - at;
+    }
+    ParseStatus r = parse_editor_replace(e, at, len, "", 0);
+    if (!r) {
+        v->cursor = at;
+        v->selecting = false;
+    }
+    return r;
+}
+void parse_editor_move(ParseEditor *e, int dir) {
+    ParseView *v = parse_editor_view(e);
+    v->cursor =
+        dir < 0 ? parse_buffer_prev(v->buffer, v->cursor) : parse_buffer_next(v->buffer, v->cursor);
+}
+void parse_editor_line_move(ParseEditor *e, int delta) {
+    ParseView *v = parse_editor_view(e);
+    size_t line = parse_buffer_line_at(v->buffer, v->cursor), col = 0;
+    for (size_t p = parse_buffer_line_start(v->buffer, line); p < v->cursor;
+         p = parse_buffer_next(v->buffer, p))
+        col++;
+    if (delta < 0) {
+        if (!line)
+            return;
+        line--;
+    } else {
+        if (line + 1 >= parse_buffer_line_count(v->buffer))
+            return;
+        line++;
+    }
+    size_t pos = parse_buffer_line_start(v->buffer, line),
+           end = parse_buffer_line_end(v->buffer, line);
+    while (col-- && pos < end)
+        pos = parse_buffer_next(v->buffer, pos);
+    v->cursor = pos > end ? end : pos;
+}
+ParseStatus parse_editor_new(ParseEditor *e, const char *path) {
+    if (path && *path) {
+        for (size_t i = 0; i < e->buffers.len; i++) {
+            ParseBuffer *b = *(ParseBuffer **)parse_vector_at(&e->buffers, i);
+            if (!strcmp(parse_buffer_path(b), path))
+                return parse_editor_switch(e, i);
+        }
+    }
+    ParseBuffer *b = parse_buffer_create();
+    if (!b)
+        return PARSE_NOMEM;
+    if (path && *path) {
+        ParseStatus r = parse_buffer_open(b, path);
+        if (r) {
+            parse_buffer_destroy(b);
+            return r;
+        }
+    }
+    ParseStatus r = parse_vector_push(&e->buffers, &b);
+    if (r) {
+        parse_buffer_destroy(b);
+        return r;
+    }
+    e->views[e->active] = (ParseView){.buffer = b};
+    return PARSE_OK;
+}
+ParseStatus parse_editor_switch(ParseEditor *e, size_t i) {
+    ParseBuffer **b = parse_vector_at(&e->buffers, i);
+    if (!b)
+        return PARSE_INVALID;
+    e->views[e->active] = (ParseView){.buffer = *b};
+    return PARSE_OK;
+}
+ParseStatus parse_editor_split(ParseEditor *e, bool vertical) {
+    if (e->view_count >= PARSE_MAX_VIEWS)
+        return PARSE_UNSUPPORTED;
+    int node = -1;
+    for (int i = 0; i < e->node_count; i++)
+        if (e->nodes[i].view == e->active) {
+            node = i;
+            break;
+        }
+    if (node < 0)
+        return PARSE_INVALID;
+    int new_view = e->view_count++, a = e->node_count++, b = e->node_count++;
+    e->views[new_view] = e->views[e->active];
+    e->nodes[a] = (ParseLayout){-1, -1, e->active, false};
+    e->nodes[b] = (ParseLayout){-1, -1, new_view, false};
+    e->nodes[node] = (ParseLayout){a, b, -1, vertical};
+    return PARSE_OK;
+}
+/* Collapse to the currently selected view. */
+ParseStatus parse_editor_close_view(ParseEditor *e) {
+    ParseView v = e->views[e->active];
+    e->views[0] = v;
+    e->view_count = 1;
+    e->node_count = 1;
+    e->active = 0;
+    e->nodes[0] = (ParseLayout){-1, -1, 0, false};
+    return PARSE_OK;
+}
+static void clamp_views(ParseEditor *e, ParseBuffer *b) {
+    for (int i = 0; i < e->view_count; i++)
+        if (e->views[i].buffer == b) {
+            size_t max = parse_buffer_size(b);
+            if (e->views[i].cursor > max)
+                e->views[i].cursor = max;
+            if (e->views[i].mark > max)
+                e->views[i].mark = max;
+            while (e->views[i].cursor &&
+                   ((unsigned char)parse_buffer_byte(b, e->views[i].cursor) & 0xc0u) == 0x80u)
+                e->views[i].cursor--;
+            e->views[i].selecting = false;
+        }
+}
+static ParseStatus cmd_undo(ParseEditor *e, const char *a) {
+    (void)a;
+    ParseStatus r = parse_buffer_undo(buf(e), &parse_editor_view(e)->cursor);
+    if (!r)
+        clamp_views(e, buf(e));
+    return r;
+}
+static ParseStatus cmd_redo(ParseEditor *e, const char *a) {
+    (void)a;
+    ParseStatus r = parse_buffer_redo(buf(e), &parse_editor_view(e)->cursor);
+    if (!r)
+        clamp_views(e, buf(e));
+    return r;
+}
+static ParseStatus cmd_open(ParseEditor *e, const char *a) {
+    return a && *a ? parse_editor_new(e, a) : PARSE_INVALID;
+}
+static ParseStatus cmd_new(ParseEditor *e, const char *a) {
+    (void)a;
+    return parse_editor_new(e, NULL);
+}
+static ParseStatus cmd_save(ParseEditor *e, const char *a) { return parse_buffer_save(buf(e), a); }
+static ParseStatus cmd_next(ParseEditor *e, const char *a) {
+    (void)a;
+    for (size_t i = 0; i < e->buffers.len; i++)
+        if (*(ParseBuffer **)parse_vector_at(&e->buffers, i) == buf(e))
+            return parse_editor_switch(e, (i + 1) % e->buffers.len);
+    return PARSE_NOTFOUND;
+}
+static ParseStatus cmd_right(ParseEditor *e, const char *a) {
+    (void)a;
+    return parse_editor_split(e, true);
+}
+static ParseStatus cmd_below(ParseEditor *e, const char *a) {
+    (void)a;
+    return parse_editor_split(e, false);
+}
+static ParseStatus cmd_other(ParseEditor *e, const char *a) {
+    (void)a;
+    e->active = (e->active + 1) % e->view_count;
+    return PARSE_OK;
+}
+static ParseStatus cmd_one(ParseEditor *e, const char *a) {
+    (void)a;
+    return parse_editor_close_view(e);
+}
+static ParseStatus cmd_quit(ParseEditor *e, const char *a) {
+    (void)a;
+    for (size_t i = 0; i < e->buffers.len; i++)
+        if (parse_buffer_dirty(*(ParseBuffer **)parse_vector_at(&e->buffers, i)))
+            return PARSE_CONFLICT;
+    e->quit_requested = true;
+    return PARSE_OK;
+}
+static ParseStatus cmd_find(ParseEditor *e, const char *s) {
+    if (!s || !*s)
+        return PARSE_INVALID;
+    ParseView *v = parse_editor_view(e);
+    size_t p = parse_buffer_find(v->buffer, v->cursor, s, strlen(s));
+    if (p == SIZE_MAX)
+        p = parse_buffer_find(v->buffer, 0, s, strlen(s));
+    if (p == SIZE_MAX)
+        return PARSE_NOTFOUND;
+    v->mark = p;
+    v->cursor = p + strlen(s);
+    v->selecting = true;
+    return PARSE_OK;
+}
+static ParseStatus cmd_numbers(ParseEditor *e, const char *a) {
+    if (a && *a)
+        return option_numbers(e, a);
+    e->numbers = (ParseLineNumbers)((e->numbers + 1) % 3);
+    return PARSE_OK;
+}
+static ParseStatus cmd_theme(ParseEditor *e, const char *a) {
+    if (a && *a)
+        return parse_editor_option(e, "theme", a);
+    e->light = !e->light;
+    return PARSE_OK;
+}
+static ParseStatus cmd_insert(ParseEditor *e, const char *a) {
+    return a ? parse_editor_insert(e, a, strlen(a)) : PARSE_INVALID;
+}
+static ParseStatus cmd_left(ParseEditor *e, const char *a) {
+    (void)a;
+    parse_editor_move(e, -1);
+    return PARSE_OK;
+}
+static ParseStatus cmd_forward(ParseEditor *e, const char *a) {
+    (void)a;
+    parse_editor_move(e, 1);
+    return PARSE_OK;
+}
+static ParseStatus cmd_up(ParseEditor *e, const char *a) {
+    (void)a;
+    parse_editor_line_move(e, -1);
+    return PARSE_OK;
+}
+static ParseStatus cmd_down(ParseEditor *e, const char *a) {
+    (void)a;
+    parse_editor_line_move(e, 1);
+    return PARSE_OK;
+}
+static ParseStatus cmd_home(ParseEditor *e, const char *a) {
+    (void)a;
+    ParseView *v = parse_editor_view(e);
+    v->cursor = parse_buffer_line_start(v->buffer, parse_buffer_line_at(v->buffer, v->cursor));
+    return PARSE_OK;
+}
+static ParseStatus cmd_end(ParseEditor *e, const char *a) {
+    (void)a;
+    ParseView *v = parse_editor_view(e);
+    v->cursor = parse_buffer_line_end(v->buffer, parse_buffer_line_at(v->buffer, v->cursor));
+    return PARSE_OK;
+}
+static ParseStatus cmd_backspace(ParseEditor *e, const char *a) {
+    (void)a;
+    return parse_editor_delete(e, true);
+}
+static ParseStatus cmd_delete(ParseEditor *e, const char *a) {
+    (void)a;
+    return parse_editor_delete(e, false);
+}
+static ParseStatus cmd_mark(ParseEditor *e, const char *a) {
+    (void)a;
+    ParseView *v = parse_editor_view(e);
+    v->mark = v->cursor;
+    v->selecting = true;
+    return PARSE_OK;
+}
+static ParseStatus cmd_cancel(ParseEditor *e, const char *a) {
+    (void)a;
+    parse_editor_view(e)->selecting = false;
+    parse_string_destroy(&e->pending_keys);
+    return PARSE_OK;
+}
+static const ParseCommand builtins[] = {
+    {"find-file", "Open an existing UTF-8 file", cmd_open},
+    {"new-buffer", "Create an empty buffer", cmd_new},
+    {"save-buffer", "Save buffer (optional path)", cmd_save},
+    {"switch-buffer", "Cycle buffers", cmd_next},
+    {"split-window-right", "Split selected pane left/right", cmd_right},
+    {"split-window-below", "Split selected pane top/bottom", cmd_below},
+    {"other-window", "Focus next pane", cmd_other},
+    {"delete-other-windows", "Keep selected pane", cmd_one},
+    {"undo", "Undo last edit", cmd_undo},
+    {"redo", "Redo last edit", cmd_redo},
+    {"search", "Search literal UTF-8 text", cmd_find},
+    {"line-numbers", "Cycle or set off/absolute/relative", cmd_numbers},
+    {"theme", "Toggle or set dark/light", cmd_theme},
+    {"quit", "Exit when buffers are saved", cmd_quit},
+    {"insert-text", "Insert an argument string", cmd_insert},
+    {"backward-char", "Previous grapheme", cmd_left},
+    {"forward-char", "Next grapheme", cmd_forward},
+    {"previous-line", "Move up", cmd_up},
+    {"next-line", "Move down", cmd_down},
+    {"beginning-of-line", "Move to line start", cmd_home},
+    {"end-of-line", "Move to line end", cmd_end},
+    {"backward-delete-char", "Delete previous grapheme", cmd_backspace},
+    {"delete-char", "Delete next grapheme", cmd_delete},
+    {"set-mark", "Begin selection", cmd_mark},
+    {"cancel", "Clear transient state", cmd_cancel}};
+ParseStatus parse_editor_register(ParseEditor *e, const ParseCommand *c) {
+    if (!c || !c->name || !c->doc || !c->fn)
+        return PARSE_INVALID;
+    for (size_t i = 0; i < e->commands.len; i++)
+        if (!strcmp(((ParseCommand *)parse_vector_at(&e->commands, i))->name, c->name))
+            return PARSE_CONFLICT;
+    return parse_vector_push(&e->commands, c);
+}
+ParseStatus parse_editor_command(ParseEditor *e, const char *name, const char *arg) {
+    if (!name)
+        return PARSE_INVALID;
+    for (size_t i = 0; i < e->commands.len; i++) {
+        ParseCommand *c = parse_vector_at(&e->commands, i);
+        if (!strcmp(c->name, name)) {
+            const char *previous = e->active_command;
+            e->active_command = c->name;
+            ParseStatus r = c->fn(e, arg);
+            e->active_command = previous;
+            return r;
+        }
+    }
+    return PARSE_NOTFOUND;
+}
+ParseStatus parse_editor_bind(ParseEditor *e, const char *seq, const char *cmd) {
+    if (!seq || !*seq || !cmd || !*cmd)
+        return PARSE_INVALID;
+    for (size_t i = 0; i < e->bindings.len; i++) {
+        ParseBinding *b = parse_vector_at(&e->bindings, i);
+        if (!strcmp(b->sequence.data, seq))
+            return parse_string_set(&b->command, cmd, strlen(cmd));
+    }
+    ParseBinding b = {0};
+    ParseStatus r = parse_string_append(&b.sequence, seq, strlen(seq));
+    if (!r)
+        r = parse_string_append(&b.command, cmd, strlen(cmd));
+    if (!r)
+        r = parse_vector_push(&e->bindings, &b);
+    if (r) {
+        parse_string_destroy(&b.sequence);
+        parse_string_destroy(&b.command);
+    }
+    return r;
+}
+ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, const char **cmd) {
+    *handled = false;
+    *cmd = NULL;
+    if (e->pending_keys.len) {
+        ParseStatus r = parse_string_append(&e->pending_keys, " ", 1);
+        if (r)
+            return r;
+    }
+    ParseStatus r = parse_string_append(&e->pending_keys, key, strlen(key));
+    if (r)
+        return r;
+    bool prefix = false;
+    for (size_t i = 0; i < e->bindings.len; i++) {
+        ParseBinding *b = parse_vector_at(&e->bindings, i);
+        if (!strcmp(b->sequence.data, e->pending_keys.data)) {
+            *handled = true;
+            *cmd = b->command.data;
+            parse_string_destroy(&e->pending_keys);
+            return PARSE_OK;
+        }
+        if (!strncmp(b->sequence.data, e->pending_keys.data, e->pending_keys.len) &&
+            b->sequence.len > e->pending_keys.len && b->sequence.data[e->pending_keys.len] == ' ')
+            prefix = true;
+    }
+    if (prefix) {
+        *handled = true;
+        return PARSE_OK;
+    }
+    *handled = strchr(e->pending_keys.data, ' ') != NULL;
+    parse_string_destroy(&e->pending_keys);
+    return PARSE_OK;
+}
+ParseStatus parse_editor_init(ParseEditor *e) {
+    memset(e, 0, sizeof *e);
+    parse_vector_init(&e->buffers, sizeof(ParseBuffer *));
+    parse_vector_init(&e->commands, sizeof(ParseCommand));
+    parse_vector_init(&e->bindings, sizeof(ParseBinding));
+    e->view_count = e->node_count = 1;
+    e->nodes[0] = (ParseLayout){-1, -1, 0, false};
+    e->numbers = PARSE_NUMBERS_ABSOLUTE;
+    e->font_size = 16;
+    ParseStatus r = parse_editor_new(e, NULL);
+    for (size_t i = 0; !r && i < sizeof builtins / sizeof *builtins; i++)
+        r = parse_editor_register(e, &builtins[i]);
+    static const char *const keys[][2] = {{"C-x C-f", "find-file"},
+                                          {"C-x C-s", "save-buffer"},
+                                          {"C-x b", "switch-buffer"},
+                                          {"C-x 2", "split-window-below"},
+                                          {"C-x 3", "split-window-right"},
+                                          {"C-x o", "other-window"},
+                                          {"C-x 1", "delete-other-windows"},
+                                          {"C-x C-c", "quit"},
+                                          {"C-/", "undo"},
+                                          {"C-z", "undo"},
+                                          {"C-S-z", "redo"},
+                                          {"C-s", "search"},
+                                          {"C-b", "backward-char"},
+                                          {"C-f", "forward-char"},
+                                          {"C-p", "previous-line"},
+                                          {"C-n", "next-line"},
+                                          {"C-a", "beginning-of-line"},
+                                          {"C-e", "end-of-line"},
+                                          {"C-d", "delete-char"},
+                                          {"C-Space", "set-mark"},
+                                          {"C-g", "cancel"},
+                                          {"M-x", "execute-command"},
+                                          {"C-h f", "describe-function"},
+                                          {"C-h v", "describe-variable"},
+                                          {"M-:", "eval-expression"}};
+    for (size_t i = 0; !r && i < sizeof keys / sizeof *keys; i++)
+        r = parse_editor_bind(e, keys[i][0], keys[i][1]);
+    if (r)
+        parse_editor_destroy(e);
+    return r;
+}
+void parse_editor_destroy(ParseEditor *e) {
+    for (size_t i = 0; i < e->buffers.len; i++)
+        parse_buffer_destroy(*(ParseBuffer **)parse_vector_at(&e->buffers, i));
+    for (size_t i = 0; i < e->bindings.len; i++) {
+        ParseBinding *b = parse_vector_at(&e->bindings, i);
+        parse_string_destroy(&b->sequence);
+        parse_string_destroy(&b->command);
+    }
+    parse_vector_destroy(&e->buffers);
+    parse_vector_destroy(&e->commands);
+    parse_vector_destroy(&e->bindings);
+    parse_string_destroy(&e->message);
+    parse_string_destroy(&e->pending_keys);
+}

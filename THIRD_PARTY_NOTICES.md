@@ -1,0 +1,13 @@
+# Third-party notices
+
+Original Parse source is licensed MIT. This repository includes vendored upstream source:
+
+| Dependency | Revision | License file |
+|---|---|---|
+| utf8proc | v2.10.0 | vendor/utf8proc/LICENSE.md |
+| s7 | 11.4 (Debian snd 25.3-1 source snapshot) | vendor/s7/LICENSE (0BSD SPDX header in s7.c) |
+| Tree-sitter | v0.25.6 | vendor/tree-sitter/LICENSE |
+| tree-sitter-c | v0.23.4 | vendor/tree-sitter-c/LICENSE |
+| tomlc17 | 93f6a3eedeaeba594cd6b8831222e1e036823142 | vendor/tomlc17/LICENSE |
+
+SDL3 and SDL3_ttf are installed separately by the builder; they retain their respective licenses, along with FreeType, HarfBuzz and any transitives. TinyCC/libtcc is LGPL and is not redistributed here. An explicitly provided replaceable shared libtcc is loaded at runtime. A binary redistributable package must include a full dependency/license audit and applicable accompanying notices/source obligations. No GNU Emacs source code is incorporated.

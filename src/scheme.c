@@ -1,0 +1,198 @@
+#include "parse/scheme.h"
+#include "s7.h"
+#include <stdlib.h>
+#include <string.h>
+typedef struct {
+    ParseString name, doc;
+    s7_pointer proc;
+    s7_int root;
+} ScriptCommand;
+typedef struct {
+    s7_scheme *sc;
+    ParseVector commands;
+} Scheme;
+static _Thread_local ParseEditor *active;
+static s7_pointer status(s7_scheme *sc, ParseStatus r) {
+    if (!r)
+        return s7_t(sc);
+    return s7_error(sc, s7_make_symbol(sc, "parse-error"),
+                    s7_list(sc, 1, s7_make_string(sc, parse_status_string(r))));
+}
+static const char *name(s7_pointer p) {
+    if (s7_is_string(p))
+        return s7_string(p);
+    if (s7_is_symbol(p))
+        return s7_symbol_name(p);
+    return NULL;
+}
+static s7_pointer get_text(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    ParseString s = {0};
+    ParseBuffer *b = parse_editor_view(active)->buffer;
+    ParseStatus r = parse_buffer_copy(b, 0, parse_buffer_size(b), &s);
+    if (r)
+        return status(sc, r);
+    s7_pointer p = s7_make_string_with_length(sc, s.data, (s7_int)s.len);
+    parse_string_destroy(&s);
+    return p;
+}
+static s7_pointer insert(s7_scheme *sc, s7_pointer args) {
+    s7_pointer p = s7_car(args);
+    if (!s7_is_string(p))
+        return status(sc, PARSE_INVALID);
+    return status(sc, parse_editor_insert(active, s7_string(p), (size_t)s7_string_length(p)));
+}
+static s7_pointer option(s7_scheme *sc, s7_pointer args) {
+    const char *k = name(s7_car(args));
+    s7_pointer v = s7_cadr(args);
+    const char *s = name(v);
+    char str[32];
+    if (s7_is_integer(v)) {
+        snprintf(str, sizeof str, "%lld", (long long)s7_integer(v));
+        s = str;
+    }
+    return status(sc, k && s ? parse_editor_option(active, k, s) : PARSE_INVALID);
+}
+static s7_pointer bind(s7_scheme *sc, s7_pointer args) {
+    const char *k = name(s7_car(args)), *c = name(s7_cadr(args));
+    return status(sc, k && c ? parse_editor_bind(active, k, c) : PARSE_INVALID);
+}
+static s7_pointer execute(s7_scheme *sc, s7_pointer args) {
+    const char *k = name(s7_car(args)),
+               *a = s7_is_null(sc, s7_cdr(args)) ? NULL : name(s7_cadr(args));
+    return status(sc, k ? parse_editor_command(active, k, a) : PARSE_INVALID);
+}
+static ParseStatus script_call(ParseEditor *e, const char *arg) {
+    Scheme *s = e->scheme;
+    if (!s)
+        return PARSE_INVALID;
+    for (size_t i = 0; i < s->commands.len; i++) {
+        ScriptCommand *c = parse_vector_at(&s->commands, i);
+        if (strcmp(c->name.data, e->active_command))
+            continue;
+        ParseEditor *previous = active;
+        active = e;
+        s7_scheme *sc = s->sc;
+        s7_pointer old = s7_current_error_port(sc), port = s7_open_output_string(sc);
+        s7_int root = s7_gc_protect(sc, old);
+        s7_set_current_error_port(sc, port);
+        s7_call(sc, c->proc, s7_list(sc, 1, s7_make_string(sc, arg ? arg : "")));
+        const char *error = s7_get_output_string(sc, port);
+        bool failed = error && *error;
+        if (failed)
+            parse_editor_message(e, error);
+        s7_set_current_error_port(sc, old);
+        s7_close_output_port(sc, port);
+        s7_gc_unprotect_at(sc, root);
+        active = previous;
+        return failed ? PARSE_INVALID : PARSE_OK;
+    }
+    return PARSE_NOTFOUND;
+}
+static s7_pointer register_command(s7_scheme *sc, s7_pointer args) {
+    const char *n = name(s7_car(args)), *d = name(s7_cadr(args));
+    s7_pointer proc = s7_caddr(args);
+    if (!n || !d || !s7_is_procedure(proc))
+        return status(sc, PARSE_INVALID);
+    Scheme *s = active->scheme;
+    ScriptCommand c = {.proc = proc};
+    ParseStatus r = parse_string_append(&c.name, n, strlen(n));
+    if (!r)
+        r = parse_string_append(&c.doc, d, strlen(d));
+    if (!r)
+        r = parse_vector_push(&s->commands, &c);
+    if (!r) {
+        ParseCommand entry = {c.name.data, c.doc.data, script_call};
+        r = parse_editor_register(active, &entry);
+        if (r)
+            s->commands.len--;
+        else {
+            ScriptCommand *stored = parse_vector_at(&s->commands, s->commands.len - 1);
+            stored->root = s7_gc_protect(sc, proc);
+        }
+    }
+    if (r) {
+        parse_string_destroy(&c.name);
+        parse_string_destroy(&c.doc);
+    }
+    return status(sc, r);
+}
+ParseStatus parse_scheme_init(ParseEditor *e) {
+    if (e->scheme)
+        return PARSE_OK;
+    Scheme *s = parse_alloc(sizeof *s);
+    if (!s)
+        return PARSE_NOMEM;
+    s->sc = s7_init();
+    if (!s->sc) {
+        parse_free(s);
+        return PARSE_NOMEM;
+    }
+    parse_vector_init(&s->commands, sizeof(ScriptCommand));
+    e->scheme = s;
+    s7_scheme *sc = s->sc;
+    s7_define_function(sc, "buffer-text", get_text, 0, 0, false, "Return current buffer contents");
+    s7_define_function(sc, "insert-text!", insert, 1, 0, false, "Insert a UTF-8 string");
+    s7_define_function(sc, "set-option!", option, 2, 0, false, "Set a built-in option");
+    s7_define_function(sc, "define-key!", bind, 2, 0, false, "Bind a key sequence to a command");
+    s7_define_function(sc, "execute-command", execute, 1, 1, false, "Execute a registered command");
+    s7_define_function(sc, "register-command!", register_command, 3, 0, false,
+                       "Register a name, doc string and one-argument Scheme procedure");
+    return PARSE_OK;
+}
+ParseStatus parse_scheme_eval(ParseEditor *e, const char *expr, ParseString *out) {
+    if (!expr || !out)
+        return PARSE_INVALID;
+    ParseStatus r = parse_scheme_init(e);
+    if (r)
+        return r;
+    Scheme *s = e->scheme;
+    s7_scheme *sc = s->sc;
+    ParseString input = {0};
+    r = parse_string_append(&input, "(begin ", 7);
+    if (!r)
+        r = parse_string_append(&input, expr, strlen(expr));
+    if (!r)
+        r = parse_string_append(&input, "\n)", 2);
+    if (r) {
+        parse_string_destroy(&input);
+        return r;
+    }
+    ParseEditor *previous = active;
+    active = e;
+    s7_pointer old = s7_current_error_port(sc), port = s7_open_output_string(sc);
+    s7_int root = s7_gc_protect(sc, old);
+    s7_set_current_error_port(sc, port);
+    s7_pointer val = s7_eval_c_string(sc, input.data);
+    const char *error = s7_get_output_string(sc, port);
+    if (error && *error) {
+        r = parse_string_set(out, error, strlen(error));
+        if (!r)
+            r = PARSE_INVALID;
+    } else {
+        char *str = s7_object_to_c_string(sc, val);
+        r = str ? parse_string_set(out, str, strlen(str)) : PARSE_NOMEM;
+        free(str);
+    }
+    s7_set_current_error_port(sc, old);
+    s7_close_output_port(sc, port);
+    s7_gc_unprotect_at(sc, root);
+    active = previous;
+    parse_string_destroy(&input);
+    return r;
+}
+void parse_scheme_destroy(ParseEditor *e) {
+    Scheme *s = e->scheme;
+    if (!s)
+        return;
+    for (size_t i = 0; i < s->commands.len; i++) {
+        ScriptCommand *c = parse_vector_at(&s->commands, i);
+        s7_gc_unprotect_at(s->sc, c->root);
+        parse_string_destroy(&c->name);
+        parse_string_destroy(&c->doc);
+    }
+    parse_vector_destroy(&s->commands);
+    s7_free(s->sc);
+    parse_free(s);
+    e->scheme = NULL;
+}

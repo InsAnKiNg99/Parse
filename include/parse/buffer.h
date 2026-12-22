@@ -1,0 +1,31 @@
+#ifndef PARSE_BUFFER_H
+#define PARSE_BUFFER_H
+#include "parse/foundation.h"
+typedef struct ParseBuffer ParseBuffer;
+ParseBuffer *parse_buffer_create(void);
+void parse_buffer_destroy(ParseBuffer *b);
+ParseStatus parse_buffer_open(ParseBuffer *b, const char *path);
+ParseStatus parse_buffer_save(ParseBuffer *b, const char *path);
+ParseStatus parse_buffer_generate(ParseBuffer *b, const char *name, const char *text, size_t len);
+bool parse_buffer_generated(const ParseBuffer *b);
+const char *parse_buffer_name(const ParseBuffer *b);
+const char *parse_buffer_path(const ParseBuffer *b);
+size_t parse_buffer_size(const ParseBuffer *b);
+bool parse_buffer_dirty(const ParseBuffer *b);
+uint64_t parse_buffer_revision(const ParseBuffer *b);
+bool parse_buffer_crlf(const ParseBuffer *b);
+char parse_buffer_byte(const ParseBuffer *b, size_t at);
+ParseStatus parse_buffer_copy(const ParseBuffer *b, size_t at, size_t len, ParseString *out);
+ParseStatus parse_buffer_replace(ParseBuffer *b, size_t at, size_t len, const char *text,
+                                 size_t text_len);
+ParseStatus parse_buffer_undo(ParseBuffer *b, size_t *cursor);
+ParseStatus parse_buffer_redo(ParseBuffer *b, size_t *cursor);
+size_t parse_buffer_line_count(const ParseBuffer *b);
+size_t parse_buffer_line_at(const ParseBuffer *b, size_t pos);
+size_t parse_buffer_line_start(const ParseBuffer *b, size_t line);
+size_t parse_buffer_line_end(const ParseBuffer *b, size_t line);
+size_t parse_buffer_next(const ParseBuffer *b, size_t pos);
+size_t parse_buffer_prev(const ParseBuffer *b, size_t pos);
+size_t parse_buffer_find(const ParseBuffer *b, size_t start, const char *needle, size_t n);
+bool parse_utf8_valid(const char *text, size_t len);
+#endif

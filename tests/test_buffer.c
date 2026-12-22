@@ -1,0 +1,69 @@
+#include "parse/buffer.h"
+#include "parse/platform.h"
+#include <stdlib.h>
+#include <string.h>
+#define CHECK(c)                                                                                   \
+    do {                                                                                           \
+        if (!(c)) {                                                                                \
+            fprintf(stderr, "%s:%d %s\n", __FILE__, __LINE__, #c);                                 \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (0)
+int main(void) {
+    ParseBuffer *b = parse_buffer_create();
+    CHECK(b);
+    ParseString s = {0};
+    char ref[4096] = {0};
+    size_t len = 0;
+    srand(9);
+    for (int t = 0; t < 5000; t++) {
+        size_t at = (size_t)rand() % (len + 1),
+               del = len - at ? (size_t)rand() % ((len - at < 6 ? len - at : 6) + 1) : 0;
+        char ins[4];
+        size_t n = (size_t)rand() % 4;
+        for (size_t i = 0; i < n; i++)
+            ins[i] = (char)((rand() % 4 == 0) ? '\n' : 'a' + rand() % 26);
+        if (len - del + n >= sizeof ref)
+            continue;
+        CHECK(parse_buffer_replace(b, at, del, ins, n) == PARSE_OK);
+        memmove(ref + at + n, ref + at + del, len - at - del);
+        memcpy(ref + at, ins, n);
+        len = len - del + n;
+        CHECK(parse_buffer_copy(b, 0, parse_buffer_size(b), &s) == PARSE_OK && s.len == len &&
+              !memcmp(s.data, ref, len));
+        size_t lines = 1;
+        for (size_t i = 0; i < len; i++)
+            if (ref[i] == '\n') {
+                CHECK(parse_buffer_line_start(b, lines) == i + 1);
+                lines++;
+            }
+        CHECK(parse_buffer_line_count(b) == lines);
+        if (t % 13 == 0 && (n || del)) {
+            CHECK(parse_buffer_undo(b, NULL) == PARSE_OK);
+            CHECK(parse_buffer_redo(b, NULL) == PARSE_OK);
+            CHECK(parse_buffer_copy(b, 0, len, &s) == PARSE_OK && !memcmp(s.data, ref, len));
+        }
+    }
+    parse_buffer_destroy(b);
+    b = parse_buffer_create();
+    CHECK(parse_buffer_replace(b, 0, 0, "a\xcc\x81\r\n\xc3\xa9", 7) == PARSE_OK);
+    CHECK(parse_buffer_next(b, 0) == 3);
+    CHECK(parse_buffer_next(b, 3) == 5);
+    CHECK(parse_buffer_prev(b, 5) == 3);
+    CHECK(parse_buffer_replace(b, 6, 0, "x", 1) == PARSE_INVALID);
+    CHECK(parse_buffer_replace(b, 0, 0, "\xff", 1) == PARSE_INVALID);
+    CHECK(parse_buffer_save(b, "parse-buffer-test.txt") == PARSE_OK && !parse_buffer_dirty(b));
+    CHECK(parse_buffer_replace(b, 0, 0, "x", 1) == PARSE_OK && parse_buffer_dirty(b));
+    CHECK(parse_buffer_undo(b, NULL) == PARSE_OK && !parse_buffer_dirty(b));
+    CHECK(parse_buffer_open(b, "parse-buffer-test.txt") == PARSE_OK);
+    CHECK(parse_buffer_copy(b, 0, 7, &s) == PARSE_OK && s.len == 7);
+    parse_alloc_fail_after(0);
+    CHECK(parse_buffer_replace(b, 0, 0, "x", 1) == PARSE_NOMEM);
+    parse_alloc_fail_after(SIZE_MAX);
+    CHECK(parse_buffer_size(b) == 7);
+    remove("parse-buffer-test.txt");
+    parse_string_destroy(&s);
+    parse_buffer_destroy(b);
+    puts("buffer randomized and Unicode tests passed");
+    return 0;
+}

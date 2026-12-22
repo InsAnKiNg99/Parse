@@ -1,0 +1,54 @@
+#include "parse/platform.h"
+#include "parse/services.h"
+#include <string.h>
+#define CHECK(x)                                                                                   \
+    do {                                                                                           \
+        if (!(x)) {                                                                                \
+            fprintf(stderr, "line %d: %s (%s)\n", __LINE__, #x, SDL_GetError());                   \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (0)
+int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--child")) {
+        puts("child-output");
+        fprintf(stderr, "child-error\n");
+        return 7;
+    }
+    CHECK(SDL_Init(0));
+    ParseJob job = {0};
+    const char *args[] = {argv[0], "--child", NULL};
+    CHECK(parse_job_start(&job, args) == PARSE_OK);
+    int code = 0;
+    bool done = false;
+    for (int i = 0; i < 500; i++) {
+        if (parse_job_poll(&job, &code)) {
+            done = true;
+            break;
+        }
+        SDL_Delay(10);
+    }
+    CHECK(done && code == 7);
+    ParseString output = {0};
+    CHECK(parse_job_output(&job, &output) == PARSE_OK && strstr(output.data, "child-output") &&
+          strstr(output.data, "child-error"));
+    parse_string_destroy(&output);
+    parse_job_destroy(&job);
+    const char *folder = "parse-dir-test";
+    CHECK(SDL_CreateDirectory(folder));
+    CHECK(parse_write_file("parse-dir-test/hello.txt", "hi", 2) == PARSE_OK);
+    ParseEditor e;
+    CHECK(parse_editor_init(&e) == PARSE_OK);
+    ParseDirectory d = {0};
+    CHECK(parse_directory_open(&d, &e, folder) == PARSE_OK && d.entries.len == 1);
+    const ParseDirectoryEntry *v = parse_directory_entry(&d, 1);
+    CHECK(v && !strcmp(v->name.data, "hello.txt"));
+    CHECK(parse_buffer_generated(d.buffer) && !parse_buffer_dirty(d.buffer));
+    CHECK(parse_buffer_replace(d.buffer, 0, 0, "x", 1) == PARSE_INVALID);
+    parse_directory_destroy(&d);
+    parse_editor_destroy(&e);
+    CHECK(SDL_RemovePath("parse-dir-test/hello.txt"));
+    CHECK(SDL_RemovePath(folder));
+    SDL_Quit();
+    puts("Process and directory tests passed");
+    return 0;
+}
