@@ -8,19 +8,33 @@ jobs:
     container: debian:trixie
     steps:
       - name: Install build dependencies
-        run: apt-get update && apt-get install -y git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev
-      - uses: actions/checkout@v4
+        run: apt-get update && apt-get install -y bash ca-certificates git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libsodium-dev libarchive-dev libcurl4-openssl-dev
+      - name: Check out the triggering SHA-256 commit
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - run: cmake --preset debug
       - run: cmake --build --preset debug --parallel 2
       - run: ctest --preset debug
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the triggering SHA-256 commit
+        shell: bash
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL3 mingw-w64-ucrt-x86_64-SDL3_ttf
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL3 mingw-w64-ucrt-x86_64-SDL3_ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-curl
       - shell: msys2 {0}
         run: cmake --preset debug && cmake --build --preset debug --parallel 2 && ctest --preset debug
