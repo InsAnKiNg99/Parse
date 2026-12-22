@@ -36,6 +36,7 @@ typedef struct {
     SDL_Renderer *renderer;
     Prompt prompt;
     ParseJob job;
+    bool package_job;
     ParseNative native;
     ParseDirectory directory;
 #ifdef PARSE_HAVE_SYNTAX
@@ -279,6 +280,14 @@ static const char *extra[] = {"execute-command",
                               "customize",
                               "save-settings",
                               "package-plan",
+#ifdef PARSE_HAVE_PACKAGE_TOOL
+                              "package-install",
+                              "package-remove",
+                              "package-show",
+                              "package-list",
+                              "package-update",
+                              "package-rollback",
+#endif
                               "syntax-node-at",
                               "select-syntax-node"};
 static bool matches(const char *name, const char *text) {
@@ -489,6 +498,32 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         parse_editor_message(g->e, s);
         return;
     }
+#ifdef PARSE_HAVE_PACKAGE_TOOL
+    bool named = !strcmp(cmd, "package-install") || !strcmp(cmd, "package-remove") ||
+                 !strcmp(cmd, "package-show");
+    if (named || !strcmp(cmd, "package-list") || !strcmp(cmd, "package-update") ||
+        !strcmp(cmd, "package-rollback")) {
+        if (named ? (!arg || !*arg) : (arg && *arg)) {
+            report(g, PARSE_INVALID, NULL);
+            return;
+        }
+        const char *base = SDL_GetBasePath();
+#ifdef _WIN32
+        const char *helper = "parse-pkg.exe";
+#else
+        const char *helper = "parse-pkg";
+#endif
+        char path[4096];
+        int n = base ? snprintf(path, sizeof path, "%s%s", base, helper) : -1;
+        const char *args[] = {path, cmd + strlen("package-"), named ? arg : NULL, NULL};
+        ParseStatus result =
+            n > 0 && (size_t)n < sizeof path ? parse_job_start(&g->job, args) : PARSE_INVALID;
+        if (!result)
+            g->package_job = true;
+        report(g, result, "Package command started");
+        return;
+    }
+#endif
     if (!strcmp(cmd, "package-plan")) {
         const char *bar = arg ? strchr(arg, '|') : NULL;
         if (!bar) {
@@ -1027,13 +1062,23 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             int code = 0;
             if (parse_job_poll(&g.job, &code)) {
                 ParseString output = {0};
-                if (!parse_job_output(&g.job, &output) && !parse_editor_new(e, NULL)) {
-                    parse_buffer_generate(parse_editor_view(e)->buffer, "*compilation*",
-                                          output.data, output.len);
+                if (g.package_job && g.job.truncated) {
+                    parse_editor_message(e,
+                                         "Package output exceeds 1 MiB. Use parse-pkg directly.");
+                } else {
+                    ParseStatus status = parse_job_output(&g.job, &output);
+                    if (!status)
+                        status = parse_editor_new(e, NULL);
+                    if (!status)
+                        status =
+                            parse_buffer_generate(parse_editor_view(e)->buffer,
+                                                  g.package_job ? "*packages*" : "*compilation*",
+                                                  output.data, output.len);
                     char msg[64];
                     snprintf(msg, sizeof msg, "Process exited: %d", code);
-                    parse_editor_message(e, msg);
+                    report(&g, status, msg);
                 }
+                g.package_job = false;
                 parse_string_destroy(&output);
                 g.redraw = true;
             }

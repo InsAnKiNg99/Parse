@@ -8,7 +8,7 @@ jobs:
     container: debian:trixie
     steps:
       - name: Install build dependencies
-        run: apt-get update && apt-get install -y bash ca-certificates git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libsodium-dev libarchive-dev libcurl4-openssl-dev
+        run: apt-get update && apt-get install -y bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libsodium-dev libarchive-dev libcurl4-openssl-dev
       - name: Check out the triggering SHA-256 commit
         shell: bash
         run: |
@@ -36,6 +36,6 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-curl
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-openssl
       - shell: msys2 {0}
         run: cmake --preset debug && cmake --build --preset debug --parallel 2 && ctest --preset debug
