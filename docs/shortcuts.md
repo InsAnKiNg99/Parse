@@ -30,7 +30,7 @@ Run `count-matches` to check the document before editing. `replace` uses the cur
 | `^` | `> ` | Prefix each matched line |
 | `\d+` | `$$$0` | `42` → `$42` |
 
-In regex mode, `$0` expands the full match, `$$` inserts a dollar, `\n` inserts a line feed and `\\` inserts a backslash. In literal mode replacement text is copied verbatim. Anchors are multiline with CRLF, CR or LF. Use `(?s)` for dot to span newlines. Matching is code-point based, without normalization. Use `\X` for a grapheme. Visual selections cover whole graphemes while replacement changes only matched code points. Byte matching with `\C` is disabled.
+In regex mode, `$0` expands the full match, `$$` inserts a dollar, `\n` inserts a line feed, `\r` inserts a carriage return, `\t` inserts a tab and `\\` inserts a backslash. The forms `\1` and `$1` both insert the first capture. An unmatched optional group expands to empty text. In literal mode replacement text is copied verbatim. Anchors are multiline with CRLF, CR or LF. Use `(?s)` for dot to span newlines. Matching is code-point based, without normalization. Use `\X` for a grapheme. Visual selections cover whole graphemes while replacement changes only matched code points. Byte matching with `\C` is disabled.
 
 Use `customize` and `save-settings` or set TOML booleans `search_regex` and `case_fold_search` under `[editor]`. Scheme accepts `(set-option! 'case-fold-search 'on)` and `(set-option! 'search-regex 'off)`. History stays in memory.
 

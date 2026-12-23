@@ -82,6 +82,14 @@ int main(void) {
     CHECK(parse_editor_command(&e, "replace-regex-all", "\\C|!") == PARSE_INVALID);
     CHECK(parse_editor_command(&e, "replace-regex-all", "café|\\x{0}") == PARSE_INVALID);
     CHECK(equal(&e, src));
+    RUN("replace-regex-all", "(café)(x)?|$2\\1\\t$$");
+    CHECK(equal(&e, "CAFÉ\t$.12\r\ncafé\t$.7"));
+    CMD("undo");
+    CHECK(parse_editor_command(&e, "replace-regex-all", "café|$9999999999999999") == PARSE_INVALID);
+    CHECK(parse_editor_command(&e, "replace-regex-all", "café|${missing}") == PARSE_INVALID);
+    CHECK(parse_editor_command(&e, "replace-regex-all", "café|${1") == PARSE_INVALID);
+    CHECK(parse_editor_command(&e, "replace-regex-all", "café|\\") == PARSE_INVALID);
+    CHECK(equal(&e, src));
     char long_text[513];
     memset(long_text, 'a', 512);
     long_text[512] = 0;
@@ -96,7 +104,7 @@ int main(void) {
     CMD("toggle-case-fold");
     RUN("search-literal", "café");
     CHECK(v->mark == 10 && !e.search.regex && !e.search.ignore_case);
-    CHECK(!strcmp(e.search.previous[0].data, "(?:12|7)"));
+    CHECK(!strcmp(e.search.previous[0].data, "(café)(x)?"));
     RUN("search-regex", "(?=.)");
     RUN("count-matches", NULL);
     CHECK(!strcmp(e.message.data, "Found 13 matches"));

@@ -13,6 +13,7 @@ typedef struct {
     pcre2_match_context *context;
     size_t start, end, steps, origin;
     bool retry;
+    uint32_t captured;
     double deadline;
 } Scan;
 
@@ -109,6 +110,7 @@ static ParseStatus next_match(Scan *s, size_t from, bool after_empty) {
         if (rc < 0)
             return error(s->editor, "Match", rc, from);
         /* Replay the original match for Replace One, including \K and anchored retries. */
+        s->captured = (uint32_t)rc;
         s->origin = from;
         s->retry = after_empty;
         PCRE2_SIZE *pair = pcre2_get_ovector_pointer(s->match);
@@ -256,46 +258,132 @@ static ParseStatus budget_error(ParseEditor *e) {
     parse_editor_message(e, "Replacement exceeds the 16 MiB undo budget. No edits made.");
     return PARSE_UNSUPPORTED;
 }
-static ParseStatus expand(Scan *s, ParseString *out, const char *with, size_t limit) {
-    if (!s->editor->search.regex) {
-        size_t n = strlen(with);
-        return n > limit ? budget_error(s->editor) : parse_string_append(out, with, n);
-    }
-    /* Expand against the original subject, retaining lookaround and capture context. */
-    char small[256], *dest = small;
-    PCRE2_SIZE capacity = sizeof small;
-    uint32_t flags = PCRE2_SUBSTITUTE_MATCHED | PCRE2_SUBSTITUTE_REPLACEMENT_ONLY |
-                     PCRE2_SUBSTITUTE_UNSET_EMPTY | PCRE2_SUBSTITUTE_OVERFLOW_LENGTH |
-                     PCRE2_SUBSTITUTE_EXTENDED | PCRE2_NO_UTF_CHECK;
-    ParseStatus r;
-    for (;;) {
-        PCRE2_SIZE n = capacity;
-        int rc = pcre2_substitute(s->code, (PCRE2_SPTR)s->subject.data, s->subject.len, 0, flags,
-                                  s->match, s->context, (PCRE2_SPTR)with, PCRE2_ZERO_TERMINATED,
-                                  (PCRE2_UCHAR *)dest, &n);
-        if (rc == PCRE2_ERROR_NOMEMORY && dest == small && n != PCRE2_UNSET && n > capacity) {
-            if (n - 1 > limit)
-                return budget_error(s->editor);
-            dest = parse_alloc(n);
-            if (!dest)
-                return PARSE_NOMEM;
-            capacity = n;
-            continue;
+/* Parse the template once and expand directly from the match offsets. This keeps
+   replacement semantics independent of the PCRE2 substitute API version. */
+typedef struct {
+    const char *text; /* NULL means a capture. Other spans borrow the template or constants. */
+    size_t length;
+    uint32_t group;
+} Part;
+
+static bool digit(char c) { return c >= '0' && c <= '9'; }
+
+static ParseStatus parse_template(Scan *s, const char *with, ParseVector *parts) {
+    const char *p = with;
+    const uint32_t groups = pcre2_get_ovector_count(s->match);
+    while (*p) {
+        const char *begin = p;
+        Part part = {0};
+        if (!s->editor->search.regex || (*p != '$' && *p != '\\')) {
+            part.text = p;
+            part.length = s->editor->search.regex ? strcspn(p, "$\\") : strlen(p);
+            p += part.length;
+        } else if (*p == '\\' && !digit(p[1])) {
+            p++;
+            switch (*p) {
+            case '\\':
+            case '$':
+                part.text = p;
+                break;
+            case 'n':
+                part.text = "\n";
+                break;
+            case 'r':
+                part.text = "\r";
+                break;
+            case 't':
+                part.text = "\t";
+                break;
+            default:
+                return error(s->editor, "Replacement", PCRE2_ERROR_BADREPLACEMENT,
+                             (size_t)(begin - with));
+            }
+            part.length = 1;
+            p++;
+        } else if (*p == '$' && p[1] == '$') {
+            part.text = "$";
+            part.length = 1;
+            p += 2;
+        } else {
+            p++;
+            bool braces = *p == '{';
+            if (braces)
+                p++;
+            if (digit(*p)) {
+                do {
+                    uint32_t d = (uint32_t)(*p++ - '0');
+                    if (part.group > (UINT32_MAX - d) / 10)
+                        return error(s->editor, "Replacement", PCRE2_ERROR_NOSUBSTRING,
+                                     (size_t)(begin - with));
+                    part.group = part.group * 10 + d;
+                } while (digit(*p));
+            } else if (braces) {
+                const char *end = strchr(p, '}');
+                if (!end || end == p)
+                    return error(s->editor, "Replacement", PCRE2_ERROR_BADREPLACEMENT,
+                                 (size_t)(begin - with));
+                ParseString name = {0};
+                ParseStatus r = parse_string_set(&name, p, (size_t)(end - p));
+                if (r)
+                    return r;
+                int group = pcre2_substring_number_from_name(s->code, (PCRE2_SPTR)name.data);
+                parse_string_destroy(&name);
+                if (group < 0)
+                    return error(s->editor, "Replacement", group, (size_t)(begin - with));
+                part.group = (uint32_t)group;
+                p = end;
+            } else if (*p == '&') {
+                p++;
+            } else
+                return error(s->editor, "Replacement", PCRE2_ERROR_BADREPLACEMENT,
+                             (size_t)(begin - with));
+            if (braces) {
+                if (*p != '}')
+                    return error(s->editor, "Replacement", PCRE2_ERROR_BADREPLACEMENT,
+                                 (size_t)(begin - with));
+                p++;
+            }
+            if (part.group >= groups)
+                return error(s->editor, "Replacement", PCRE2_ERROR_NOSUBSTRING,
+                             (size_t)(begin - with));
         }
-        if (rc < 0)
-            r = error(s->editor, "Replacement", rc, n == PCRE2_UNSET ? 0 : n);
-        else if (n > limit)
-            r = budget_error(s->editor);
-        else if (!parse_utf8_valid(dest, n)) {
-            parse_editor_message(s->editor, "Replacement must be UTF-8 without NUL bytes");
-            r = PARSE_INVALID;
-        } else
-            r = parse_string_append(out, dest, n);
-        break;
+        if (parts->len >= 65536) {
+            parse_editor_message(s->editor, "Too many replacement fragments");
+            return PARSE_UNSUPPORTED;
+        }
+        ParseStatus r = parse_vector_push(parts, &part);
+        if (r)
+            return r;
     }
-    if (dest != small)
-        parse_free(dest);
-    return r;
+    return PARSE_OK;
+}
+static ParseStatus expand(Scan *s, ParseString *out, ParseVector *parts, size_t limit) {
+    PCRE2_SIZE *offsets = pcre2_get_ovector_pointer(s->match);
+    for (size_t i = 0; i < parts->len; i++) {
+        const Part *part = parse_vector_at(parts, i);
+        const char *text = part->text;
+        size_t n = part->length;
+        if (!text) {
+            if (part->group >= s->captured)
+                continue;
+            size_t a = offsets[2 * part->group], z = offsets[2 * part->group + 1];
+            if (a == PCRE2_UNSET)
+                continue;
+            if (a > z || z > s->subject.len) {
+                parse_editor_message(s->editor, "Invalid capture range");
+                return PARSE_INVALID;
+            }
+            text = s->subject.data + a;
+            n = z - a;
+        }
+        if (n > limit)
+            return budget_error(s->editor);
+        ParseStatus r = parse_string_append(out, text, n);
+        if (r)
+            return r;
+        limit -= n;
+    }
+    return PARSE_OK;
 }
 static ParseStatus transform(ParseEditor *e, const char *pattern, size_t len, const char *with,
                              bool all, bool count_only) {
@@ -310,6 +398,10 @@ static ParseStatus transform(ParseEditor *e, const char *pattern, size_t len, co
     Scan s = {0};
     ParseString output = {0};
     ParseStatus r = open_scan(&s, e, pattern, len);
+    ParseVector parts;
+    parse_vector_init(&parts, sizeof(Part));
+    if (!r && !count_only)
+        r = parse_template(&s, with, &parts);
     size_t first = 0, end = 0, count = 0;
     bool hit = current_hit(e, pattern, len);
     size_t from = all                                   ? 0
@@ -344,7 +436,7 @@ static ParseStatus transform(ParseEditor *e, const char *pattern, size_t len, co
             }
             r = parse_string_append(&output, s.subject.data + end, gap);
             if (!r)
-                r = expand(&s, &output, with, PARSE_HISTORY_LIMIT - removed - output.len);
+                r = expand(&s, &output, &parts, PARSE_HISTORY_LIMIT - removed - output.len);
             if (r)
                 break;
         }
@@ -374,6 +466,7 @@ static ParseStatus transform(ParseEditor *e, const char *pattern, size_t len, co
                  count == 1 ? "" : "es");
         parse_editor_message(e, msg);
     }
+    parse_vector_destroy(&parts);
     parse_string_destroy(&output);
     close_scan(&s);
     return r;
