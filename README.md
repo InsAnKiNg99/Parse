@@ -140,7 +140,8 @@ Install TinyCC separately (its license is LGPL). `PARSE_TCC` can point to your c
 - `M-x compile-buffer OUTPUT-PATH`: build saved C source (does not overwrite an existing output).
 - `M-x run-buffer`: run a saved C file using TinyCC, a Scheme buffer with s7, or a supported script via its interpreter.
 - `M-x run-command gcc -Wall example.c -o example`: launch explicit argv, no shell expansion.
-- `M-x cancel-process`: terminate the current subprocess.
+- `M-x cancel-process` terminates the current subprocess.
+- `M-x next-error` (M-g n) and `M-x previous-error` (M-g p) jump to source locations in the latest process output. Navigation wraps, skips unavailable files and keeps open buffers intact. The parser accepts plain GCC, Clang and MSVC locations and treats reported columns as one-based grapheme positions. Tabs or byte-based compiler columns can cause offsets. Relative paths resolve from the editor's working directory.
 - `M-x syntax-node-at`; `M-x select-syntax-node`: inspect/choose a C syntax node.
 - `M-x compile-trusted-extension yes`: requires an explicitly supplied compatible shared libtcc. Native code executes unrestricted in the editor process; see docs/extensions.md.
 
@@ -149,8 +150,9 @@ Use `PARSE_LIBTCC`, `PARSE_TCC_ROOT` and `PARSE_SDK` at runtime. The example ext
 
 ## Directory and package buffers
 
-`M-x open-directory PATH` lists files; Enter opens a selected record in the latest directory buffer. Commands:
+`M-x open-directory PATH` lists files; Enter opens the selected entry. Backspace goes to the parent and F5 refreshes the listing while keeping the selection by filename. Navigation reuses one directory buffer.
 
+- `directory-refresh` and `directory-parent` navigate the latest listing.
 - `directory-create PATH`
 - `directory-new-file PATH`
 - `directory-copy SOURCE|DESTINATION` copies a file or directory tree to a new destination.

@@ -1,5 +1,6 @@
 #include "parse/gui.h"
 #include "parse/config.h"
+#include "parse/diagnostics.h"
 #include "parse/native.h"
 #include "parse/package.h"
 #include "parse/platform.h"
@@ -39,7 +40,8 @@ typedef struct {
     bool package_job;
     ParseNative native;
     ParseDirectory directory;
-    ParseBuffer *settings;
+    ParseBuffer *settings, *compilation;
+    size_t diagnostic_line;
 #ifdef PARSE_HAVE_SYNTAX
     ParseSyntax *syntax;
 #endif
@@ -325,10 +327,14 @@ static const char *extra[] = {"execute-command",
                               "paste",
                               "save-as",
                               "open-directory",
+                              "directory-refresh",
+                              "directory-parent",
                               "compile-buffer",
                               "compile-trusted-extension",
                               "run-command",
                               "compile-project",
+                              "next-error",
+                              "previous-error",
                               "eval-buffer",
                               "run-buffer",
                               "cancel-process",
@@ -727,6 +733,21 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         report(g, r, "File created");
         return;
     }
+    if (!strcmp(cmd, "directory-refresh") || !strcmp(cmd, "directory-parent")) {
+        if (!g->directory.buffer) {
+            parse_editor_message(g->e, "Open a directory first");
+            return;
+        }
+        ParseString path = {0};
+        ParseStatus r = parse_string_set(&path, g->directory.path.data, g->directory.path.len);
+        if (!r && !strcmp(cmd, "directory-parent"))
+            r = parse_string_append(&path, "/..", 3);
+        if (!r)
+            r = parse_directory_open(&g->directory, g->e, path.data);
+        parse_string_destroy(&path);
+        report(g, r, NULL);
+        return;
+    }
     if (!strcmp(cmd, "open-directory")) {
         report(g, parse_directory_open(&g->directory, g->e, arg && *arg ? arg : "."), NULL);
         return;
@@ -741,6 +762,14 @@ static void run(Gui *g, const char *cmd, const char *arg) {
                arg && !strncmp(arg, "yes|", 4) && arg[4] && SDL_RemovePath(arg + 4) ? PARSE_OK
                                                                                     : PARSE_INVALID,
                "Entry removed");
+        return;
+    }
+    if (!strcmp(cmd, "next-error") || !strcmp(cmd, "previous-error")) {
+        ParseStatus status = parse_diagnostic_visit(g->e, g->compilation, &g->diagnostic_line,
+                                                    !strcmp(cmd, "previous-error"));
+        if (status == PARSE_NOTFOUND)
+            parse_editor_message(g->e, "No source locations found in the latest process output");
+        report(g, status == PARSE_NOTFOUND ? PARSE_OK : status, NULL);
         return;
     }
     if (!strcmp(cmd, "cancel-process")) {
@@ -1026,6 +1055,11 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         }
         if (ctrl || alt)
             return;
+    }
+    if ((c == SDLK_F5 || c == SDLK_BACKSPACE) &&
+        parse_editor_view(g->e)->buffer == g->directory.buffer) {
+        run(g, c == SDLK_F5 ? "directory-refresh" : "directory-parent", NULL);
+        return;
     }
     if ((c == SDLK_RETURN || c == SDLK_KP_ENTER) &&
         parse_editor_view(g->e)->buffer == g->directory.buffer) {
@@ -1321,8 +1355,13 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
                             parse_buffer_generate(parse_editor_view(e)->buffer,
                                                   g.package_job ? "*packages*" : "*compilation*",
                                                   output.data, output.len);
-                    char msg[64];
-                    snprintf(msg, sizeof msg, "Process exited: %d", code);
+                    if (!status && !g.package_job) {
+                        g.compilation = parse_editor_view(e)->buffer;
+                        g.diagnostic_line = SIZE_MAX;
+                    }
+                    char msg[96];
+                    snprintf(msg, sizeof msg, "Process exited: %d%s", code,
+                             code && !g.package_job ? "   M-x next-error to visit source" : "");
                     report(&g, status, msg);
                 }
                 g.package_job = false;

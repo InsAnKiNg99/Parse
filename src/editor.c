@@ -557,6 +557,9 @@ ParseStatus parse_editor_init(ParseEditor *e) {
     for (size_t i = 0; !r && i < sizeof builtins / sizeof *builtins; i++)
         r = parse_editor_register(e, &builtins[i]);
     static const char *const keys[][2] = {{"C-x C-f", "find-file"},
+                                          {"C-x `", "next-error"},
+                                          {"M-g n", "next-error"},
+                                          {"M-g p", "previous-error"},
                                           {"C-x C-s", "save-buffer"},
                                           {"C-x b", "switch-buffer"},
                                           {"C-x 2", "split-window-below"},

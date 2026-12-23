@@ -35,9 +35,10 @@ target_link_libraries(parse_core PUBLIC parse_unicode)
 if(BUILD_TESTING)
   parse_test(buffer)
 endif()
-target_sources(parse_core PRIVATE src/editor.c)
+target_sources(parse_core PRIVATE src/editor.c src/diagnostics.c)
 if(BUILD_TESTING)
   parse_test(editor)
+  parse_test(diagnostics)
 endif()
 option(PARSE_SCHEME "Enable s7 Scheme" ON)
 if(PARSE_SCHEME)
@@ -193,6 +194,11 @@ if(BUILD_TESTING)
     if(PARSE_SCHEME)
       add_test(NAME unicode_cli COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_unicode_cli.py" $<TARGET_FILE:parse>)
+    endif()
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+      add_test(NAME compiler_navigation COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler.py" "${CMAKE_C_COMPILER}"
+        $<TARGET_FILE:test_diagnostics>)
     endif()
     add_test(NAME portable_dependencies COMMAND "${Python3_EXECUTABLE}" -B
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_portable.py")

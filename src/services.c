@@ -206,11 +206,16 @@ ParseStatus parse_directory_open(ParseDirectory *d, ParseEditor *e, const char *
         parse_directory_destroy(&t);
         return r;
     }
-    qsort(t.entries.data, t.entries.len, sizeof(ParseDirectoryEntry), compare);
+    if (t.entries.len > 1)
+        qsort(t.entries.data, t.entries.len, sizeof(ParseDirectoryEntry), compare);
     ParseString text = {0};
     r = parse_string_append(&text, "Directory: ", 11);
     if (!r)
         r = parse_string_append(&text, path, strlen(path));
+    if (!r)
+        for (size_t i = 0; i < text.len; i++)
+            if (text.data[i] == '\n' || text.data[i] == '\r')
+                text.data[i] = '?';
     if (!r)
         r = parse_string_append(&text, "\n", 1);
     for (size_t i = 0; !r && i < t.entries.len; i++) {
@@ -227,11 +232,31 @@ ParseStatus parse_directory_open(ParseDirectory *d, ParseEditor *e, const char *
     }
     if (!r && !parse_utf8_valid(text.data, text.len))
         r = PARSE_UNSUPPORTED;
-    if (!r)
+    if (!r && !d->buffer)
         r = parse_editor_new(e, NULL);
     if (!r) {
-        t.buffer = parse_editor_view(e)->buffer;
+        t.buffer = d->buffer ? d->buffer : parse_editor_view(e)->buffer;
+        size_t row = t.entries.len ? 1 : 0;
+        ParseView *view = parse_editor_view(e);
+        if (d->buffer && view->buffer == d->buffer && !strcmp(path, d->path.data)) {
+            size_t current = parse_buffer_line_at(d->buffer, view->cursor);
+            const ParseDirectoryEntry *selected = parse_directory_entry(d, current);
+            row = current < t.entries.len ? current : t.entries.len;
+            for (size_t i = 0; selected && i < t.entries.len; i++) {
+                const ParseDirectoryEntry *item = parse_vector_at(&t.entries, i);
+                if (!strcmp(item->name.data, selected->name.data)) {
+                    row = i + 1;
+                    break;
+                }
+            }
+        }
         r = parse_buffer_generate(t.buffer, "*directory*", text.data, text.len);
+        if (!r) {
+            for (int i = 0; i < e->view_count; i++)
+                if (e->views[i].buffer == t.buffer || i == e->active)
+                    e->views[i] = (ParseView){.buffer = t.buffer,
+                                              .cursor = parse_buffer_line_start(t.buffer, row)};
+        }
     }
     parse_string_destroy(&text);
     if (r) {
