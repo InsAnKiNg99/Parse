@@ -31,3 +31,5 @@ In [CI run 51252350583](https://github.com/InsAnKiNg99/Parse/actions/runs/512523
 ## Graphics checks
 
 With Mesa EGL and OpenGL installed on Linux, configure with `cmake --preset debug -DPARSE_OPENGL_TEST=ON` and run `ctest --preset debug -R gui_` after building. Both tests check the selected SDL backend and read pixels from the first frame. The offscreen test forces software Mesa to exercise the OpenGL path. Physical GPU performance, native IME candidate placement and interactive desktop support still need hardware testing.
+
+The later Windows workflow builds reduced libcurl and libarchive DLLs with the source checksums in `tools/windows_runtime.sh`. Curl uses Windows Schannel, and libarchive retains zlib for ZIP files. The workflow runs the signed repository tests with those DLLs and checks the complete assembled folder before uploading the development artifact. The earlier measurements above used the standard MSYS2 libraries.

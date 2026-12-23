@@ -12,4 +12,4 @@ Original Parse source is licensed MIT. This repository includes vendored upstrea
 
 SDL3 and SDL3_ttf are installed separately by the builder; they retain their respective licenses, along with FreeType, HarfBuzz and any transitives. TinyCC/libtcc is LGPL and is not redistributed here. An explicitly provided replaceable shared libtcc is loaded at runtime. A binary redistributable package must include a full dependency/license audit and applicable accompanying notices/source obligations. No GNU Emacs source code is incorporated.
 
-The optional parse-pkg executable links to system libcurl, libsodium and libarchive. Their source and binaries are supplied separately by the builder.
+The optional parse-pkg executable uses libcurl, libsodium and libarchive. The Windows development workflow builds private libcurl 8.24.0 and libarchive 3.8.12 DLLs using the source URLs and SHA-256 checksums in tools/windows_runtime.sh. Their upstream COPYING notices are installed in share/parse/runtime. The assembly tool uses locally installed runtime DLLs for other dependencies. Linux uses system libraries.

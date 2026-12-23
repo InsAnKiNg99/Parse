@@ -56,18 +56,25 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-curl mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-openssl
+          install: mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-openssl
       - shell: msys2 {0}
         run: |
           set -e
-          cmake --preset size
+          bash tools/windows_runtime.sh
+          prefix="$PWD/build/package-runtime/prefix"
+          cmake --preset size -DCMAKE_PREFIX_PATH="$(cygpath -m "$prefix")"
           cmake --build --preset size --parallel 2
+          cp "$prefix"/bin/*.dll build/size/
+          test -f build/size/parse-pkg.exe
           ctest --preset size
           cmake --install build/size --prefix "$PWD/stage" --strip
+          cp "$prefix"/bin/*.dll stage/bin/
+          cp -r "$prefix/notices" stage/share/parse/runtime
           SDL_VIDEODRIVER=dummy stage/bin/parse.exe --portable --software --smoke-test
           stage/bin/parse-pkg.exe --help
           python -B tools/portable_windows.py stage "Portable Base" --runtime "$(cygpath -w /ucrt64/bin)"
           python -B tools/portable_windows.py stage "Portable Full" --runtime "$(cygpath -w /ucrt64/bin)" --with-packages
+          python -c 'from pathlib import Path; n=sum(p.stat().st_size for p in Path("Portable Full").rglob("*") if p.is_file()); assert n <= 25000000, n'
       - uses: actions/upload-artifact@v4
         with:
           name: parse-windows-ucrt64

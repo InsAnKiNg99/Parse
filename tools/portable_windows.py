@@ -16,7 +16,7 @@ def imports(binary, objdump):
     return re.findall(r"^\s*DLL Name:\s*([^\r\n]+)", text, flags=re.MULTILINE)
 
 
-def dependencies(roots, runtime, system, read_imports):
+def dependencies(roots, runtime, system, read_imports, private=None):
     pending = list(roots)
     found = {}
     while pending:
@@ -27,6 +27,8 @@ def dependencies(roots, runtime, system, read_imports):
             if name in found or name.startswith(("api-ms-", "ext-ms-")):
                 continue
             source = runtime / name
+            if private and (private / name).is_file():
+                source = private / name
             if source.is_file():
                 found[name] = source
                 pending.append(source)
@@ -47,7 +49,7 @@ def assemble(stage, output, runtime, include_packages):
     if include_packages:
         names.append("parse-pkg.exe")
     closure = dependencies([stage / "bin" / n for n in names], runtime, system,
-                           lambda binary: imports(binary, objdump))
+                           lambda binary: imports(binary, objdump), stage / "bin")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         bundle = Path(tmp) / "Parse"
@@ -61,7 +63,7 @@ def assemble(stage, output, runtime, include_packages):
         for name, source in sorted(closure.items()):
             shutil.copy2(source, binary / name)
             hashes[name] = hashlib.sha256((binary / name).read_bytes()).hexdigest()
-        if include_packages:
+        if include_packages and not (stage / "share/parse/runtime/curl.txt").is_file():
             cert = runtime.parent / "etc" / "ssl" / "certs" / "ca-bundle.crt"
             if cert.is_file():
                 shutil.copy2(cert, binary / "curl-ca-bundle.crt")

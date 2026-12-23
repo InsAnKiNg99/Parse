@@ -22,6 +22,17 @@ class RuntimeTests(unittest.TestCase):
             found = dependencies([Path("parse.exe")], runtime, system, lambda p: imports[p.name])
             self.assertEqual(sorted(found), ["a.dll", "b.dll"])
 
+    def test_staged_dll_precedence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = Path(folder) / "runtime"
+            private = Path(folder) / "private"
+            for directory in (runtime, private):
+                directory.mkdir()
+                (directory / "curl.dll").touch()
+            found = dependencies([Path("app.exe")], runtime, Path(folder),
+                                 lambda p: ["curl.dll"] if p.suffix == ".exe" else [], private)
+            self.assertEqual(found["curl.dll"], private / "curl.dll")
+
     def test_invalid_dependency(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, error in [("missing.dll", FileNotFoundError), ("../other.dll", ValueError)]:

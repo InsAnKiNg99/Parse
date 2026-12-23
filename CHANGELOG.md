@@ -15,3 +15,4 @@
 - Verify signed transactions over HTTPS and exercise local Windows portable assembly.
 - Verify rendered frames, protect existing files on creation and move, and support bounded directory tree copies.
 - Preserve Unicode command-line file paths on Windows and test multilingual saves on both systems.
+- Build reduced private package libraries for the Windows development artifact and check the complete portable size in CI.
