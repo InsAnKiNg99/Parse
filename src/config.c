@@ -3,6 +3,9 @@
 #include "tomlc17.h"
 #include <limits.h>
 #include <string.h>
+static bool valid_string(toml_datum_t value) {
+    return value.type == TOML_STRING && (size_t)value.u.str.len == strlen(value.u.s);
+}
 ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     ParseString s = {0};
     ParseStatus r = parse_read_file(path, &s);
@@ -11,6 +14,10 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     if (s.len > INT_MAX) {
         parse_string_destroy(&s);
         return PARSE_UNSUPPORTED;
+    }
+    if (!parse_utf8_valid(s.data, s.len)) {
+        parse_string_destroy(&s);
+        return PARSE_INVALID;
     }
     toml_result_t t = toml_parse(s.data, (int)s.len);
     if (!t.ok) {
@@ -33,9 +40,7 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
             continue;
         char option[40];
         snprintf(option, sizeof option, "color-%s", parse_color_names[i]);
-        r = v.type == TOML_STRING && (size_t)v.u.str.len == strlen(v.u.s)
-                ? parse_editor_option(e, option, v.u.s)
-                : PARSE_INVALID;
+        r = valid_string(v) ? parse_editor_option(e, option, v.u.s) : PARSE_INVALID;
     }
     toml_datum_t editor = toml_get(t.toptab, "editor"),
                  appearance = toml_get(t.toptab, "appearance");
@@ -46,8 +51,7 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     if (!r && editor.type == TOML_TABLE) {
         toml_datum_t v = toml_get(editor, "line_numbers");
         if (v.type != TOML_UNKNOWN)
-            r = v.type == TOML_STRING ? parse_editor_option(e, "line-numbers", v.u.s)
-                                      : PARSE_INVALID;
+            r = valid_string(v) ? parse_editor_option(e, "line-numbers", v.u.s) : PARSE_INVALID;
     }
     if (!r && appearance.type == TOML_TABLE) {
         toml_datum_t v = toml_get(appearance, "font_size");
@@ -62,7 +66,7 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
         }
         v = toml_get(appearance, "theme");
         if (!r && v.type != TOML_UNKNOWN)
-            r = v.type == TOML_STRING ? parse_editor_option(e, "theme", v.u.s) : PARSE_INVALID;
+            r = valid_string(v) ? parse_editor_option(e, "theme", v.u.s) : PARSE_INVALID;
     }
     if (r) {
         e->numbers = numbers;

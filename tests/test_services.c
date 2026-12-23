@@ -43,7 +43,19 @@ int main(int argc, char **argv) {
     ParseEditor e;
     CHECK(parse_editor_init(&e) == PARSE_OK);
     ParseDirectory d = {0};
-    CHECK(parse_directory_open(&d, &e, folder) == PARSE_OK && d.entries.len == 1);
+    ParseBuffer *original = parse_editor_view(&e)->buffer;
+    bool opened = false;
+    for (size_t limit = 0; limit < 100; ++limit) {
+        parse_alloc_fail_after(limit);
+        ParseStatus r = parse_directory_open(&d, &e, folder);
+        parse_alloc_fail_after(SIZE_MAX);
+        if (r == PARSE_OK) {
+            opened = true;
+            break;
+        }
+        CHECK(!d.buffer && e.buffers.len == 1 && parse_editor_view(&e)->buffer == original);
+    }
+    CHECK(opened && d.entries.len == 1);
     const ParseDirectoryEntry *v = parse_directory_entry(&d, 1);
     CHECK(v && !strcmp(v->name.data, "hello.txt"));
     CHECK(parse_buffer_generated(d.buffer) && !parse_buffer_dirty(d.buffer));

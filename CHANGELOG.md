@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Use the sky blue P cursor on the Windows executable, both platforms' windows and the Linux desktop launcher. Verify icons on the extracted distributions.
+- Prefer exact M-x command names even when six earlier commands match the same letters.
+- Reject malformed UTF-8 and embedded NULs in startup input, and reject invalid Scheme command arguments.
+- Keep the current document active when directory or customization views run out of memory. Restore settings if the refreshed view cannot be built.
+- Guard string appends against invalid storage.
+
 ## 0.1.0
 
 - Detect external changes before save and execution. Protect existing Save As destinations, refuse special input files and support reloading clean documents.

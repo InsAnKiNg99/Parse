@@ -182,6 +182,8 @@ jobs:
           cat > notes.md <<'NOTES'
           Parse 0.1.1 brings the sky blue P cursor to the Windows executable, desktop windows and Linux launcher.
 
+          Exact M-x commands now take priority over fuzzy matches. Parse rejects malformed startup input and invalid Scheme arguments, and keeps the current document active if a directory or settings view runs out of memory.
+
           **Desktop checks** — The release workflow verifies the Windows executable icons and both live window icons. It validates the Linux launcher, checks the installed artwork and exercises editing, undo, redo and saving on both systems.
 
           **Windows x86-64** — Download **parse-windows-x86_64-portable.zip**, extract the entire folder to a writable location and open **Parse.cmd**. All required non-system DLLs are included. Settings are saved in bin/parse.toml with Alt+X followed by save-settings. For software rendering run Parse.cmd --software.

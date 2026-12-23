@@ -32,6 +32,13 @@ int main(void) {
     const char *bad = "[editor]\nline_numbers=\"off\"\n[appearance]\nfont_size=500\n";
     CHECK(parse_write_file(path, bad, strlen(bad)) == PARSE_OK);
     CHECK(parse_config_load(&e, path) == PARSE_INVALID && e.numbers == PARSE_NUMBERS_RELATIVE);
+    const char *nul = "[editor]\nline_numbers='off'\n[appearance]\ntheme=\"dark\\u0000light\"\n";
+    CHECK(!parse_write_file(path, nul, strlen(nul)));
+    CHECK(parse_config_load(&e, path) == PARSE_INVALID && e.light &&
+          e.numbers == PARSE_NUMBERS_RELATIVE);
+    const char raw[] = "[appearance]\ntheme='dark'\n\0unread";
+    CHECK(!parse_write_file(path, raw, sizeof raw - 1));
+    CHECK(parse_config_load(&e, path) == PARSE_INVALID && e.light);
     remove(path);
     CHECK(parse_config_save(&e, NULL) == PARSE_INVALID);
     CHECK(parse_config_portable(&e, "portable-fixture/") == PARSE_OK);

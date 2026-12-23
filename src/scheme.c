@@ -19,8 +19,10 @@ static s7_pointer status(s7_scheme *sc, ParseStatus r) {
                     s7_list(sc, 1, s7_make_string(sc, parse_status_string(r))));
 }
 static const char *name(s7_pointer p) {
-    if (s7_is_string(p))
-        return s7_string(p);
+    if (s7_is_string(p)) {
+        const char *s = s7_string(p);
+        return strlen(s) == (size_t)s7_string_length(p) ? s : NULL;
+    }
     if (s7_is_symbol(p))
         return s7_symbol_name(p);
     return NULL;
@@ -87,7 +89,9 @@ static s7_pointer bind_mode(s7_scheme *sc, s7_pointer args) {
 static s7_pointer execute(s7_scheme *sc, s7_pointer args) {
     const char *k = name(s7_car(args)),
                *a = s7_is_null(sc, s7_cdr(args)) ? NULL : name(s7_cadr(args));
-    return status(sc, k ? parse_editor_command(active, k, a) : PARSE_INVALID);
+    if (!k || (!s7_is_null(sc, s7_cdr(args)) && !a))
+        return status(sc, PARSE_INVALID);
+    return status(sc, parse_editor_command(active, k, a));
 }
 static ParseStatus script_call(ParseEditor *e, const char *arg) {
     Scheme *s = e->scheme;

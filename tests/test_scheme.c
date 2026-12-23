@@ -57,6 +57,9 @@ int main(void) {
     CHECK(parse_editor_new(&e, NULL) == PARSE_OK);
     CHECK(!strcmp(parse_buffer_mode(parse_editor_view(&e)->buffer), "text"));
     CHECK(parse_editor_key(&e, "C-j", &handled, &command) == PARSE_OK && !handled && !command);
+    size_t count = e.buffers.len;
+    CHECK(parse_scheme_eval(&e, "(execute-command 'new-buffer 123)", &out) == PARSE_INVALID);
+    CHECK(e.buffers.len == count);
     remove("scheme-save.txt");
     parse_string_destroy(&out);
     parse_scheme_destroy(&e);

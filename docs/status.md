@@ -1,10 +1,10 @@
-# Implementation status — 0.1.0
+# Implementation status — 0.1.1
 
 | Phase | Status |
 |---|---|
 | 2 Foundation | Core utilities and platform file/timing operations tested by Linux and Windows CI. |
 | 3 Editing engine | UTF-8 gap buffer, flat incremental line index, grapheme navigation, grouped typing undo/redo, search, file I/O implemented. Standalone markers, restored positions and external-change checks are available. General transactions and a blocked line index remain future work. |
-| 4 GUI | SDL3 window, split panes, relative/absolute/off line numbers, text/selection, scrolling, status/minibuffer. Software and offscreen OpenGL paths use frame readback tests. Desktop automation targets Win32 and X11. Real hardware and interactive IME testing remain outside CI. |
+| 4 GUI | SDL3 window, split panes, relative/absolute/off line numbers, text/selection, scrolling, status/minibuffer. Software and offscreen OpenGL paths use frame readback tests. Desktop automation checks the Windows executable icons, Linux launcher and live window icons on Win32 and X11. Real hardware and interactive IME testing remain outside CI. |
 | 5 Scripting | s7 evaluation, command registration, configuration, option inspection, after-save callback, per-buffer modes and mode-specific key bindings. Keymap prefix matching uses a flat sequence registry rather than trie; minor mode layering, additional hooks and complete inspection remain future development. |
 | 6 Development services | C grammar, incremental parser, syntax highlighting and node selection; asynchronous SDL subprocess capture; TinyCC and dynamic libtcc 0.9.27 trusted extensions. Compiler diagnostic navigation supports GCC, Clang and MSVC formats. Additional Tree-sitter grammars are pending. |
 | 7 Dired/customization | Directory entry records, open, bounded recursive copy, rename, move, creation and nonrecursive deletion, portable settings, keyboard customization and color overrides. No trash integration or persistent sessions. |

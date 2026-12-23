@@ -105,8 +105,12 @@ static int run_editor(int argc, char **argv) {
                 r = parse_read_file(argv[i], &input);
             else
                 r = parse_string_set(&input, argv[i], strlen(argv[i]));
+            if (!r && !parse_utf8_valid(input.data, input.len))
+                r = PARSE_INVALID;
             if (!r)
                 r = parse_scheme_eval(&e, input.data, &result);
+            if (r && !result.len)
+                fprintf(stderr, "Scheme input: %s\n", parse_status_string(r));
             if (result.data && (!init || r))
                 puts(result.data);
             parse_string_destroy(&result);

@@ -389,16 +389,23 @@ static bool matches(const char *name, const char *text) {
 static size_t candidates(Gui *g, const char **out, size_t cap) {
     size_t n = 0;
     const char *filter = g->input.data ? g->input.data : "";
-    if (strchr(filter, ' '))
+    if (!cap || strchr(filter, ' '))
         return 0;
-    for (size_t i = 0; i < g->e->commands.len && n < cap; i++) {
-        ParseCommand *c = parse_vector_at(&g->e->commands, i);
-        if (matches(c->name, filter))
-            out[n++] = c->name;
+    const size_t registered = g->e->commands.len;
+    for (size_t i = 0; i < registered + sizeof extra / sizeof *extra; i++) {
+        const char *name = i < registered
+                               ? ((ParseCommand *)parse_vector_at(&g->e->commands, i))->name
+                               : extra[i - registered];
+        /* Keep looking for an exact match even after the visible list fills. */
+        if (*filter && !strcmp(name, filter)) {
+            out[0] = name;
+            return 1;
+        }
+        if (n < cap && matches(name, filter))
+            out[n++] = name;
+        if (n == cap && !*filter)
+            break;
     }
-    for (size_t i = 0; i < sizeof extra / sizeof *extra && n < cap; i++)
-        if (matches(extra[i], filter))
-            out[n++] = extra[i];
     return n;
 }
 static const char *prompt_name(Prompt p) {
@@ -511,36 +518,22 @@ static ParseStatus refresh_settings(Gui *g, size_t line) {
                                                : "M-x save-settings PATH writes your changes.");
     if (n < 0 || (size_t)n >= sizeof text)
         return PARSE_INVALID;
-    ParseStatus r = parse_buffer_generate(g->settings, "*customize*", text, (size_t)n);
+    size_t rows[PARSE_MAX_VIEWS] = {0};
+    for (int i = 0; i < e->view_count; ++i) {
+        ParseView *v = &e->views[i];
+        if (v->buffer == g->settings)
+            rows[i] = parse_buffer_line_at(v->buffer, v->cursor);
+    }
+    ParseStatus r = parse_editor_output(e, &g->settings, "*customize*", text, (size_t)n);
     if (r)
         return r;
-    for (int i = 0; i < e->view_count; i++) {
+    rows[e->active] = line;
+    for (int i = 0; i < e->view_count; ++i) {
         ParseView *v = &e->views[i];
-        if (v->buffer != g->settings)
-            continue;
-        size_t row =
-            i == e->active ? line : parse_buffer_line_at(v->buffer, min_size(v->cursor, (size_t)n));
-        v->cursor = v->mark = parse_buffer_line_start(v->buffer, row);
-        v->selecting = false;
+        if (v->buffer == g->settings)
+            v->cursor = v->mark = parse_buffer_line_start(v->buffer, rows[i]);
     }
     return PARSE_OK;
-}
-static ParseStatus open_settings(Gui *g) {
-    ParseEditor *e = g->e;
-    for (size_t i = 0; i < e->buffers.len; i++) {
-        if (*(ParseBuffer **)parse_vector_at(&e->buffers, i) == g->settings) {
-            ParseStatus r = parse_editor_switch(e, i);
-            return r ? r : refresh_settings(g, 2);
-        }
-    }
-    ParseStatus r = parse_editor_new(e, NULL);
-    if (r)
-        return r;
-    g->settings = parse_editor_view(e)->buffer;
-    r = refresh_settings(g, 2);
-    if (r)
-        g->settings = NULL;
-    return r;
 }
 static bool settings_key(Gui *g, SDL_Keycode keycode) {
     ParseView *v = parse_editor_view(g->e);
@@ -561,6 +554,9 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
         return false;
     int step = keycode == SDLK_LEFT ? -1 : 1;
     ParseEditor *e = g->e;
+    ParseLineNumbers old_numbers = e->numbers;
+    int old_font = e->font_size;
+    bool old_theme = e->light;
     if (line == 2)
         e->numbers = (ParseLineNumbers)(((int)e->numbers + step + 3) % 3);
     else if (line == 3) {
@@ -569,8 +565,13 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
             e->font_size = size;
     } else
         e->light = !e->light;
-    report(g, refresh_settings(g, line),
-           "Changed for this session. M-x save-settings to keep changes");
+    ParseStatus status = refresh_settings(g, line);
+    if (status) {
+        e->numbers = old_numbers;
+        e->font_size = old_font;
+        e->light = old_theme;
+    }
+    report(g, status, "Changed for this session. M-x save-settings to keep changes");
     return true;
 }
 static void run(Gui *g, const char *cmd, const char *arg) {
@@ -733,7 +734,8 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
     if (!strcmp(cmd, "customize")) {
-        report(g, open_settings(g), "Use Up/Down to select a setting, Left/Right to change it");
+        report(g, refresh_settings(g, 2),
+               "Use Up/Down to select a setting, Left/Right to change it");
         return;
     }
     if (!strcmp(cmd, "directory-copy") || !strcmp(cmd, "directory-move") ||
@@ -986,20 +988,7 @@ static void submit(Gui *g) {
             g->input = s;
             size_t n = candidates(g, items, 6);
             g->input = (ParseString){0};
-            const char *command = arg;
-            for (size_t i = 0; i < n; i++)
-                if (!strcmp(arg, items[i])) {
-                    command = items[i];
-                    break;
-                }
-            if (n && (!*arg || !strchr(arg, ' '))) {
-                bool exact = false;
-                for (size_t i = 0; i < n; i++)
-                    if (!strcmp(arg, items[i]))
-                        exact = true;
-                if (!exact)
-                    command = items[g->candidate < (int)n ? g->candidate : 0];
-            }
+            const char *command = n ? items[g->candidate < (int)n ? g->candidate : 0] : arg;
             if (*command)
                 run(g, command, NULL);
         }
@@ -1354,6 +1343,14 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             exit_code = 1;
         else {
             ParseBuffer *doc = parse_editor_view(e)->buffer;
+            /* A short extension name can follow more than six fuzzy matches. */
+            ParseCommand exact = *(ParseCommand *)parse_vector_at(&e->commands, 0);
+            exact.name = "e";
+            const char *items[6];
+            if (parse_editor_register(e, &exact) || parse_string_set(&g.input, "e", 1) ||
+                !candidates(&g, items, 6) || strcmp(items[0], "e"))
+                exit_code = 1;
+            parse_string_destroy(&g.input);
             SDL_KeyboardEvent shift = {.key = SDLK_LSHIFT, .mod = SDL_KMOD_SHIFT};
             key(&g, &shift);
             if (parse_editor_view(e)->selecting)
@@ -1425,8 +1422,20 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
         bool light = e->light;
         int size = e->font_size;
         size_t buffers = e->buffers.len;
+        ParseBuffer *before_settings = parse_editor_view(e)->buffer;
+        parse_alloc_fail_after(3);
+        ParseStatus failed = refresh_settings(&g, 2);
+        parse_alloc_fail_after(SIZE_MAX);
+        if (failed != PARSE_NOMEM || e->buffers.len != buffers || g.settings ||
+            parse_editor_view(e)->buffer != before_settings)
+            exit_code = 1;
         run(&g, "customize", NULL);
         run(&g, "customize", NULL);
+        parse_alloc_fail_after(0);
+        settings_key(&g, SDLK_RIGHT);
+        parse_alloc_fail_after(SIZE_MAX);
+        if (e->numbers != initial)
+            exit_code = 1;
         SDL_Keycode keys[] = {SDLK_RIGHT, SDLK_DOWN, size == 48 ? SDLK_LEFT : SDLK_RIGHT, SDLK_DOWN,
                               SDLK_RETURN};
         for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {

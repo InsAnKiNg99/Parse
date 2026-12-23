@@ -67,7 +67,7 @@ void parse_string_destroy(ParseString *s) {
     }
 }
 ParseStatus parse_string_append(ParseString *s, const char *data, size_t len) {
-    if (!s || (!data && len))
+    if (!s || (!data && len) || s->len > s->cap || (!s->data && s->cap))
         return PARSE_INVALID;
     size_t n, total;
     if (!parse_add_size(s->len, len, &n) || !parse_add_size(n, 1, &total))
@@ -87,6 +87,8 @@ ParseStatus parse_string_append(ParseString *s, const char *data, size_t len) {
     ParseStatus r = reserve(&p, &s->cap, total, 1);
     if (r)
         return r;
+    if (!p)
+        return PARSE_NOMEM;
     s->data = p;
     if (same)
         data = s->data + offset;

@@ -232,10 +232,8 @@ ParseStatus parse_directory_open(ParseDirectory *d, ParseEditor *e, const char *
     }
     if (!r && !parse_utf8_valid(text.data, text.len))
         r = PARSE_UNSUPPORTED;
-    if (!r && !d->buffer)
-        r = parse_editor_new(e, NULL);
     if (!r) {
-        t.buffer = d->buffer ? d->buffer : parse_editor_view(e)->buffer;
+        t.buffer = d->buffer;
         size_t row = t.entries.len ? 1 : 0;
         ParseView *view = parse_editor_view(e);
         if (d->buffer && view->buffer == d->buffer && !strcmp(path, d->path.data)) {
@@ -250,7 +248,7 @@ ParseStatus parse_directory_open(ParseDirectory *d, ParseEditor *e, const char *
                 }
             }
         }
-        r = parse_buffer_generate(t.buffer, "*directory*", text.data, text.len);
+        r = parse_editor_output(e, &t.buffer, "*directory*", text.data, text.len);
         if (!r) {
             for (int i = 0; i < e->view_count; i++)
                 if (e->views[i].buffer == t.buffer || i == e->active)

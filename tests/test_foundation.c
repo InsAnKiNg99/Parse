@@ -14,6 +14,8 @@ int main(void) {
     CHECK(parse_add_size(4, 7, &out) && out == 11);
     CHECK(!parse_add_size(SIZE_MAX, 1, &out));
     CHECK(!parse_mul_size(SIZE_MAX, 2, &out));
+    ParseString invalid = {.cap = 32};
+    CHECK(parse_string_append(&invalid, "a", 1) == PARSE_INVALID);
     ParseString s = {0};
     CHECK(parse_string_append(&s, "hello", 5) == PARSE_OK);
     CHECK(parse_string_append(&s, s.data, s.len) == PARSE_OK);
