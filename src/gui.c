@@ -49,7 +49,7 @@ typedef struct {
     float char_w, row_h;
     int scale, font_size;
     SDL_FRect rects[PARSE_MAX_VIEWS];
-    bool follow, redraw, captured;
+    bool follow, redraw, captured, verify_frame, frame_ok;
     char suppress[16];
 #ifdef PARSE_HAVE_TTF
     TTF_Font *font;
@@ -336,6 +336,7 @@ static const char *extra[] = {"execute-command",
                               "directory-delete-confirmed",
                               "directory-copy",
                               "directory-move",
+                              "directory-rename",
                               "directory-new-file",
                               "customize",
                               "save-settings",
@@ -425,11 +426,26 @@ static void draw(Gui *g) {
         label(g, 4, fh - mini,
               g->e->pending_keys.len ? g->e->pending_keys.data : g->e->message.data, 3);
     const char *capture = getenv("PARSE_SMOKE_SCREENSHOT");
-    if (!g->captured && capture && *capture) {
+    if (!g->captured && (g->verify_frame || (capture && *capture))) {
         g->captured = true;
         SDL_Surface *shot = SDL_RenderReadPixels(g->renderer, NULL);
         if (shot) {
-            SDL_SaveBMP(shot, capture);
+            /* A uniform frame may indicate a driver that initialized but failed to draw. */
+            if (g->verify_frame && shot->w > 0 && shot->h > 1 && SDL_LockSurface(shot)) {
+                const unsigned char *pixels = shot->pixels;
+                size_t bytes = (size_t)shot->w * SDL_BYTESPERPIXEL(shot->format);
+                if (bytes && shot->pitch > 0 && bytes <= (size_t)shot->pitch) {
+                    for (int row = 1; row < shot->h; row++) {
+                        if (memcmp(pixels, pixels + (size_t)row * (size_t)shot->pitch, bytes)) {
+                            g->frame_ok = true;
+                            break;
+                        }
+                    }
+                }
+                SDL_UnlockSurface(shot);
+            }
+            if (capture && *capture && !SDL_SaveBMP(shot, capture))
+                g->frame_ok = false;
             SDL_DestroySurface(shot);
         }
     }
@@ -690,7 +706,8 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         report(g, open_settings(g), "Use Up/Down to select a setting, Left/Right to change it");
         return;
     }
-    if (!strcmp(cmd, "directory-copy") || !strcmp(cmd, "directory-move")) {
+    if (!strcmp(cmd, "directory-copy") || !strcmp(cmd, "directory-move") ||
+        !strcmp(cmd, "directory-rename")) {
         const char *bar = arg ? strchr(arg, '|') : NULL;
         if (!bar || !bar[1]) {
             parse_editor_message(g->e, "Use SOURCE|DESTINATION");
@@ -698,24 +715,15 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         }
         ParseString source = {0};
         ParseStatus r = parse_string_append(&source, arg, (size_t)(bar - arg));
-        SDL_PathInfo info;
-        if (!r && SDL_GetPathInfo(bar + 1, &info))
-            r = PARSE_CONFLICT;
-        if (!r) {
-            bool ok = !strcmp(cmd, "directory-copy") ? SDL_CopyFile(source.data, bar + 1)
-                                                     : SDL_RenamePath(source.data, bar + 1);
-            if (!ok)
-                r = PARSE_IO;
-        }
+        if (!r)
+            r = !strcmp(cmd, "directory-copy") ? parse_directory_copy(source.data, bar + 1)
+                                               : parse_move_exclusive(source.data, bar + 1);
         parse_string_destroy(&source);
         report(g, r, "Operation completed");
         return;
     }
     if (!strcmp(cmd, "directory-new-file")) {
-        SDL_PathInfo info;
-        ParseStatus r = !arg || !*arg                 ? PARSE_INVALID
-                        : SDL_GetPathInfo(arg, &info) ? PARSE_CONFLICT
-                                                      : parse_write_file(arg, "", 0);
+        ParseStatus r = parse_copy_exclusive(NULL, arg);
         report(g, r, "File created");
         return;
     }
@@ -1223,9 +1231,16 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
 #endif
     parse_native_init(&g.native, e);
     SDL_StartTextInput(g.window);
+    g.verify_frame = smoke;
     draw(&g);
     int exit_code = 0;
     if (smoke) {
+        const char *expected = getenv("PARSE_EXPECT_RENDERER");
+        const char *actual = SDL_GetRendererName(g.renderer);
+        printf("SDL renderer: %s, frame check: %s\n", actual ? actual : "unknown",
+               g.frame_ok ? "passed" : "failed");
+        if (!g.frame_ok || (expected && *expected && (!actual || strcmp(expected, actual))))
+            exit_code = 1;
         if (parse_editor_new(e, NULL))
             exit_code = 1;
         else {

@@ -1,4 +1,8 @@
+#define _POSIX_C_SOURCE 200809L
 #include "parse/platform.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include "parse/services.h"
 #include <string.h>
 #define CHECK(x)                                                                                   \
@@ -46,6 +50,26 @@ int main(int argc, char **argv) {
     CHECK(parse_buffer_replace(d.buffer, 0, 0, "x", 1) == PARSE_INVALID);
     parse_directory_destroy(&d);
     parse_editor_destroy(&e);
+    CHECK(SDL_CreateDirectory("parse-dir-test/child"));
+    CHECK(parse_write_file("parse-dir-test/child/data", "a\0b", 3) == PARSE_OK);
+#ifndef _WIN32
+    CHECK(symlink("..", "parse-dir-test/child/loop") == 0);
+    CHECK(parse_directory_copy(folder, "parse-dir-copy") == PARSE_UNSUPPORTED);
+    SDL_PathInfo info;
+    CHECK(!SDL_GetPathInfo("parse-dir-copy", &info));
+    CHECK(unlink("parse-dir-test/child/loop") == 0);
+#endif
+    CHECK(parse_directory_copy(folder, "parse-dir-copy") == PARSE_OK);
+    CHECK(parse_directory_copy(folder, "parse-dir-copy") == PARSE_CONFLICT);
+    CHECK(parse_read_file("parse-dir-copy/child/data", &output) == PARSE_OK && output.len == 3 &&
+          !memcmp(output.data, "a\0b", 3));
+    parse_string_destroy(&output);
+    CHECK(SDL_RemovePath("parse-dir-copy/child/data"));
+    CHECK(SDL_RemovePath("parse-dir-copy/child"));
+    CHECK(SDL_RemovePath("parse-dir-copy/hello.txt"));
+    CHECK(SDL_RemovePath("parse-dir-copy"));
+    CHECK(SDL_RemovePath("parse-dir-test/child/data"));
+    CHECK(SDL_RemovePath("parse-dir-test/child"));
     CHECK(SDL_RemovePath("parse-dir-test/hello.txt"));
     CHECK(SDL_RemovePath(folder));
     SDL_Quit();

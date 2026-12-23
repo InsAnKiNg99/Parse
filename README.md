@@ -16,7 +16,7 @@ A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 - C Tree-sitter parser, incremental reparse, syntax colors and syntax node inspection/selection.
 - Asynchronous external processes with bounded captured output and cancellation.
 - TinyCC compile/run and trusted libtcc 0.9.27 in-memory C extension SDK.
-- Directory listing buffers and explicit nonrecursive file operations.
+- Directory buffers, recursive folder copies, rename, move and explicit nonrecursive deletion.
 - Interactive settings, eight color overrides, TOML persistence and portable settings.
 - [Signed static packages](docs/packages.md) with dependency resolution, install, update, removal, source inspection and offline rollback.
 
@@ -153,9 +153,11 @@ Use `PARSE_LIBTCC`, `PARSE_TCC_ROOT` and `PARSE_SDK` at runtime. The example ext
 
 - `directory-create PATH`
 - `directory-new-file PATH`
-- `directory-copy SOURCE|DESTINATION`
-- `directory-move SOURCE|DESTINATION`
+- `directory-copy SOURCE|DESTINATION` copies a file or directory tree to a new destination.
+- `directory-move SOURCE|DESTINATION` and `directory-rename SOURCE|DESTINATION` require a new destination on the same filesystem.
 - `directory-delete-confirmed yes|PATH` (permanent and nonrecursive; no trash integration yet).
+
+Folder copies inspect up to 10,000 entries, 64 levels and 4 MiB of path data before writing. Symbolic links, Windows reparse points and special files are unsupported. Copying is synchronous. An I/O error may leave a partial destination. Inspect it before retrying. Copying does not preserve all filesystem metadata. Deletion never recursively removes a tree.
 
 Package planning is read-only:
 

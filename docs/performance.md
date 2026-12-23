@@ -23,3 +23,11 @@ Observed on a shared Linux x86-64 development machine with GCC 14.2, SDL3, SDL3_
 Stage size sums file sizes and excludes separately installed libraries, fonts and toolchains. The memory figure is the median of five resident-set samples half a second apart in one process under SDL's dummy display and software renderer. The editor opens empty with no user script. This excludes a live GPU driver, loaded extensions and child processes.
 
 Timings are medians of five runs per build. The benchmark inserts a synthetic ASCII document into an empty gap buffer, then performs 1,000 seeded random single-byte insertions. It excludes disk I/O and rendering. Run times varied on the shared host. The 25 MB installation and 40 MB RAM targets need validation on bundled native builds under real desktop workloads.
+
+## Portable Windows measurements
+
+In [CI run 51252350583](https://github.com/InsAnKiNg99/Parse/actions/runs/51252350583), Windows UCRT64 launched the editor with only Windows system directories on PATH. The base folder included 17 DLLs and measured 16,969,457 bytes. The optional package-enabled build included 35 DLLs and measured 32,693,213 bytes. The editor-only variant met the 25 MB target. The full folder exceeded it by about 7.7 MB. GitHub downloads contain the assembly script and require MSYS2 for local assembly. Neither number includes external developer tools such as compilers.
+
+## Graphics checks
+
+With Mesa EGL and OpenGL installed on Linux, configure with `cmake --preset debug -DPARSE_OPENGL_TEST=ON` and run `ctest --preset debug -R gui_` after building. Both tests check the selected SDL backend and read pixels from the first frame. The offscreen test forces software Mesa to exercise the OpenGL path. Physical GPU performance, native IME candidate placement and interactive desktop support still need hardware testing.

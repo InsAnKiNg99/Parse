@@ -1,4 +1,5 @@
 #include "parse/services.h"
+#include "parse/platform.h"
 #include "utf8proc.h"
 #include <stdlib.h>
 #include <string.h>
@@ -243,4 +244,85 @@ ParseStatus parse_directory_open(ParseDirectory *d, ParseEditor *e, const char *
 }
 const ParseDirectoryEntry *parse_directory_entry(ParseDirectory *d, size_t line) {
     return line ? parse_vector_at(&d->entries, line - 1) : NULL;
+}
+
+typedef struct {
+    ParseString source, destination;
+    bool directory;
+} CopyItem;
+typedef struct {
+    ParseVector items;
+    const char *source, *destination;
+    size_t depth, path_bytes;
+    ParseStatus result;
+} CopyPlan;
+static ParseStatus schedule_copy(CopyPlan *plan, const char *source, const char *destination,
+                                 const char *name);
+static SDL_EnumerationResult SDLCALL schedule_child(void *data, const char *parent,
+                                                    const char *name) {
+    (void)parent;
+    CopyPlan *plan = data;
+    if (!strcmp(name, ".") || !strcmp(name, ".."))
+        return SDL_ENUM_CONTINUE;
+    plan->result = schedule_copy(plan, plan->source, plan->destination, name);
+    return plan->result ? SDL_ENUM_FAILURE : SDL_ENUM_CONTINUE;
+}
+static ParseStatus copy_path(ParseString *out, const char *base, const char *name) {
+    ParseStatus r = parse_string_set(out, base, strlen(base));
+    if (r || !name)
+        return r;
+    if (out->data[out->len - 1] != '/')
+        r = parse_string_append(out, "/", 1);
+    return r ? r : parse_string_append(out, name, strlen(name));
+}
+static ParseStatus schedule_copy(CopyPlan *plan, const char *source, const char *destination,
+                                 const char *name) {
+    if (plan->depth >= 64 || plan->items.len >= 10000)
+        return PARSE_UNSUPPORTED;
+    CopyItem item = {0};
+    ParseStatus r = copy_path(&item.source, source, name);
+    if (!r)
+        r = copy_path(&item.destination, destination, name);
+    if (!r && (item.source.len > 32768 || item.destination.len > 32768 ||
+               (plan->path_bytes += item.source.len + item.destination.len) > 4 * 1024 * 1024))
+        r = PARSE_UNSUPPORTED;
+    if (!r)
+        r = parse_path_kind(item.source.data, &item.directory);
+    if (!r)
+        r = parse_vector_push(&plan->items, &item);
+    if (r) {
+        parse_string_destroy(&item.source);
+        parse_string_destroy(&item.destination);
+        return r;
+    }
+    if (item.directory) {
+        const char *old_source = plan->source, *old_destination = plan->destination;
+        plan->source = item.source.data;
+        plan->destination = item.destination.data;
+        plan->depth++;
+        if (!SDL_EnumerateDirectory(item.source.data, schedule_child, plan))
+            r = plan->result ? plan->result : PARSE_IO;
+        plan->depth--;
+        plan->source = old_source;
+        plan->destination = old_destination;
+    }
+    return r;
+}
+ParseStatus parse_directory_copy(const char *source, const char *destination) {
+    if (!source || !*source || !destination || !*destination)
+        return PARSE_INVALID;
+    CopyPlan plan = {0};
+    parse_vector_init(&plan.items, sizeof(CopyItem));
+    /* Enumerate everything before creating any destination. Never recurse into output. */
+    ParseStatus r = schedule_copy(&plan, source, destination, NULL);
+    for (size_t i = 0; i < plan.items.len; i++) {
+        CopyItem *item = parse_vector_at(&plan.items, i);
+        if (!r)
+            r = item->directory ? parse_make_dir_exclusive(item->destination.data)
+                                : parse_copy_exclusive(item->source.data, item->destination.data);
+        parse_string_destroy(&item->source);
+        parse_string_destroy(&item->destination);
+    }
+    parse_vector_destroy(&plan.items);
+    return r;
 }

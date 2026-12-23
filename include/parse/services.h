@@ -23,6 +23,8 @@ typedef struct {
     ParseString path;
     ParseBuffer *buffer;
 } ParseDirectory;
+/* Preflight a bounded regular file tree. An I/O failure can leave partial output. */
+ParseStatus parse_directory_copy(const char *source, const char *destination);
 ParseStatus parse_directory_open(ParseDirectory *d, ParseEditor *e, const char *path);
 void parse_directory_destroy(ParseDirectory *d);
 const ParseDirectoryEntry *parse_directory_entry(ParseDirectory *d, size_t line);

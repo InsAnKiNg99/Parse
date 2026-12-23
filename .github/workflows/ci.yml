@@ -8,7 +8,7 @@ jobs:
     container: debian:trixie
     steps:
       - name: Install build dependencies
-        run: apt-get update && apt-get install -y bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libsodium-dev libarchive-dev libcurl4-openssl-dev
+        run: apt-get update && apt-get install -y bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libgl1-mesa-dri libegl1 libgl1 libsodium-dev libarchive-dev libcurl4-openssl-dev
       - name: Check out the triggering SHA-256 commit
         shell: bash
         run: |
@@ -18,7 +18,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - run: cmake --preset size
+      - run: cmake --preset size -DPARSE_OPENGL_TEST=ON
       - run: cmake --build --preset size --parallel 2
       - run: ctest --preset size
       - name: Verify staged Linux build and preserve executable permissions
