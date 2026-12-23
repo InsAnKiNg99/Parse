@@ -12,3 +12,4 @@
 - Scheme option inspection and an after-save callback with recursive-save protection.
 - Group adjacent typing into undo steps and shift shared pane cursors on history replay.
 - Buffer-local language modes and mode-specific key sequences in Scheme.
+- Verify signed transactions over HTTPS and exercise local Windows portable assembly.

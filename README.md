@@ -168,3 +168,14 @@ Or use `M-x package-plan examples/index.toml|example-theme`. For installation, s
 ## License
 
 Original Parse code: MIT. Vendored dependencies retain their original licenses; see THIRD_PARTY_NOTICES.md.
+
+## Make a portable Windows copy
+
+Extract the Windows development artifact. Open an MSYS2 UCRT64 shell in the extracted folder and run the commands below. The helper uses the DLLs installed on your machine and creates a new directory. Leave out `--with-packages` for an editor-only copy.
+
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-{binutils,python,sdl3,sdl3-ttf,libsodium,libarchive,curl}
+python share/parse/tools/portable_windows.py . ../ParsePortable --runtime "$(cygpath -w /ucrt64/bin)" --with-packages
+```
+
+Copy the resulting directory to a writable location and launch `Parse.cmd`. The builder follows DLL imports, records hashes in `runtime.json` and runs a software-renderer smoke test with only Windows system directories on PATH. The editor and helper use the DLLs beside them. External compilers, Python and shell interpreters for user scripts remain separate. This is a local assembly tool for personal use. The GitHub artifact excludes system DLLs. Review the applicable notices and source requirements before redistributing a copy containing those DLLs.

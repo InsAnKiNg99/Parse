@@ -8,8 +8,8 @@
 | 5 Scripting | s7 evaluation, command registration, configuration, option inspection, after-save callback, per-buffer modes and mode-specific key bindings. Keymap prefix matching uses a flat sequence registry rather than trie; minor mode layering, additional hooks and complete inspection remain future development. |
 | 6 Development services | C grammar, incremental parser, syntax highlighting and node selection; asynchronous SDL subprocess capture; TinyCC and dynamic libtcc 0.9.27 trusted extensions. No multi-language grammar package system or diagnostic navigation yet. |
 | 7 Dired/customization | Directory entry records, open and explicit nonrecursive operations, portable settings, keyboard customization and color overrides. No trash integration, recursive operations or persistent sessions. |
-| 8 Packages | Signed static index, local and HTTPS transports, bounded dependency resolution, verified ZIPs, source preview, install, update, removal and offline rollback. Tests use local signed repositories. Live HTTPS distribution, key rotation and cache cleanup remain unverified or pending. No direct Emacs package compatibility. |
-| 9 Optimization/distribution | Size and release presets, smoke tests, CI development archives and [Linux baselines](performance.md). Windows CI uses software rendering. Interactive GPU results and fully bundled release budgets remain unverified. No production installers. |
+| 8 Packages | Signed static index, local and HTTPS transports, bounded dependency resolution, verified ZIPs, source preview, install, update, removal and offline rollback. Tests cover signed local folders and a private loopback HTTPS server. Public distribution, key rotation and cache cleanup remain unverified or pending. No direct Emacs package compatibility. |
+| 9 Optimization/distribution | Size and release presets, smoke tests, CI development archives and [Linux baselines](performance.md). Windows CI exercises portable assembly and software rendering. Interactive GPU results and fully bundled release budgets remain unverified. No production installers. |
 
 ## Deliberate limitations
 

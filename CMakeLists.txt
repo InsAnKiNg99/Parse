@@ -165,6 +165,8 @@ if(TARGET parse-pkg AND BUILD_TESTING)
   if(Python3_Interpreter_FOUND AND PARSE_OPENSSL)
     add_test(NAME package_transactions COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_store.py" $<TARGET_FILE:parse-pkg> "${PARSE_OPENSSL}")
+    add_test(NAME package_https COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_store.py" $<TARGET_FILE:parse-pkg> "${PARSE_OPENSSL}" --https)
   endif()
 endif()
 
@@ -175,3 +177,14 @@ foreach(dependency IN ITEMS s7 tomlc17 tree-sitter tree-sitter-c)
   install(FILES "vendor/${dependency}/LICENSE" DESTINATION "share/parse/vendor/${dependency}")
 endforeach()
 install(FILES vendor/utf8proc/LICENSE.md DESTINATION share/parse/vendor/utf8proc)
+
+if(BUILD_TESTING)
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME portable_dependencies COMMAND "${Python3_EXECUTABLE}" -B
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_portable.py")
+  endif()
+endif()
+if(WIN32)
+  install(FILES tools/portable_windows.py DESTINATION share/parse/tools)
+endif()

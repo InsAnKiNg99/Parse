@@ -66,3 +66,7 @@ Publish the raw 64-byte signature alongside the index. Publish ZIPs before the m
 The helper verifies the index before parsing it and checks the archive digest before reading its single file into memory. Limits are 1 MiB per index, 4 MiB per ZIP, 2 MiB per script, 64 MiB total selected ZIP bytes and 128 selected packages. Failed transactions can leave cached files. An exclusive store lock and a single replacement of `packages.lock.toml` protect the active selection. Each selection pins the signed index by digest and stores exact row numbers and requested roots. A failed update leaves the active selection unchanged.
 
 The highest committed sequence stays in the lockfile across rollback. An older remote index or a different index at that sequence is refused. Deleting or restoring the lockfile resets this protection. Protect the local directory. Removal keeps cached archives for rollback and there is no automatic garbage collection yet. The first install has no previous selection. No public archive, key rotation service or external security audit is included.
+
+## Private HTTPS deployments
+
+By default libcurl verifies the server against its configured trust store. Set `PARSE_REPO_CA` to an absolute path to a trusted PEM CA bundle for an internal server. Certificate and hostname verification remain enabled, and an Ed25519 index signature is still required. The HTTPS test serves temporary packages on loopback, refuses the untrusted certificate and redirects, then repeats the install, corruption, update and rollback checks using the temporary CA.

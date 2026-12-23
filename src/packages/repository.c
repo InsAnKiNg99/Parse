@@ -68,6 +68,9 @@ ParseStatus pkg_fetch(const char *base, const char *file, size_t limit, ParseStr
     OPT(CURLOPT_URL, path);
     OPT(CURLOPT_FOLLOWLOCATION, 0L);
     OPT(CURLOPT_PROTOCOLS_STR, "https");
+    const char *ca = getenv("PARSE_REPO_CA");
+    if (ca && *ca)
+        OPT(CURLOPT_CAINFO, ca);
     OPT(CURLOPT_SSL_VERIFYPEER, 1L);
     OPT(CURLOPT_SSL_VERIFYHOST, 2L);
     OPT(CURLOPT_CONNECTTIMEOUT, 10L);

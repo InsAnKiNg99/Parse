@@ -648,9 +648,14 @@ static void run(Gui *g, const char *cmd, const char *arg) {
 #endif
         char path[4096];
         int n = base ? snprintf(path, sizeof path, "%s%s", base, helper) : -1;
+        SDL_PathInfo helper_info;
+        if (n <= 0 || (size_t)n >= sizeof path || !SDL_GetPathInfo(path, &helper_info)) {
+            parse_editor_message(g->e,
+                                 "Package helper unavailable. Install parse-pkg beside Parse.");
+            return;
+        }
         const char *args[] = {path, cmd + strlen("package-"), named ? arg : NULL, NULL};
-        ParseStatus result =
-            n > 0 && (size_t)n < sizeof path ? parse_job_start(&g->job, args) : PARSE_INVALID;
+        ParseStatus result = parse_job_start(&g->job, args);
         if (!result)
             g->package_job = true;
         report(g, result, "Package command started");
