@@ -100,8 +100,12 @@ static size_t shift(size_t pos, size_t at, size_t len, size_t n) {
 static void update_views(ParseEditor *e, ParseBuffer *b, size_t at, size_t len, size_t n) {
     for (int i = 0; i < e->view_count; i++)
         if (e->views[i].buffer == b) {
-            e->views[i].cursor = shift(e->views[i].cursor, at, len, n);
-            e->views[i].mark = shift(e->views[i].mark, at, len, n);
+            /* An edit can join clusters on opposite sides of the gap. */
+            ParseView *view = &e->views[i];
+            size_t point = shift(view->cursor, at, len, n);
+            size_t mark = shift(view->mark, at, len, n);
+            view->cursor = parse_buffer_snap(b, point, true);
+            view->mark = mark == point ? view->cursor : parse_buffer_snap(b, mark, true);
             if (e->views[i].top_line >= parse_buffer_line_count(b))
                 e->views[i].top_line = parse_buffer_line_count(b) - 1;
         }
@@ -127,7 +131,7 @@ ParseStatus parse_editor_insert(ParseEditor *e, const char *s, size_t n) {
     selection(v, &at, &len);
     ParseStatus r = parse_editor_replace(e, at, len, s, n);
     if (!r) {
-        v->cursor = at + n;
+        v->cursor = parse_buffer_snap(v->buffer, at + n, true);
         v->selecting = false;
     }
     return r;
@@ -155,7 +159,7 @@ ParseStatus parse_editor_delete(ParseEditor *e, bool backward) {
     }
     ParseStatus r = parse_editor_replace(e, at, len, "", 0);
     if (!r) {
-        v->cursor = at;
+        v->cursor = parse_buffer_snap(v->buffer, at, true);
         v->selecting = false;
     }
     return r;
@@ -167,10 +171,8 @@ void parse_editor_move(ParseEditor *e, int dir) {
 }
 void parse_editor_line_move(ParseEditor *e, int delta) {
     ParseView *v = parse_editor_view(e);
-    size_t line = parse_buffer_line_at(v->buffer, v->cursor), col = 0;
-    for (size_t p = parse_buffer_line_start(v->buffer, line); p < v->cursor;
-         p = parse_buffer_next(v->buffer, p))
-        col++;
+    size_t line = parse_buffer_line_at(v->buffer, v->cursor);
+    size_t col = parse_buffer_column(v->buffer, v->cursor);
     if (delta < 0) {
         if (!line)
             return;
@@ -191,7 +193,8 @@ static void visit(ParseEditor *e, ParseBuffer *next) {
     if (view->buffer == next)
         return;
     parse_buffer_remember_point(view->buffer, view->cursor);
-    *view = (ParseView){.buffer = next, .cursor = parse_buffer_point(next)};
+    *view = (ParseView){.buffer = next,
+                        .cursor = parse_buffer_snap(next, parse_buffer_point(next), true)};
 }
 ParseStatus parse_editor_new(ParseEditor *e, const char *path) {
     if (path && *path) {
@@ -260,7 +263,7 @@ static ParseStatus history_step(ParseEditor *e, bool redo) {
     ParseStatus r = parse_buffer_history_step(v->buffer, redo, &change);
     if (!r) {
         update_views(e, v->buffer, change.at, change.removed, change.inserted);
-        v->cursor = v->mark = change.at + change.inserted;
+        v->cursor = v->mark = parse_buffer_snap(v->buffer, change.at + change.inserted, true);
         v->selecting = false;
     }
     return r;
@@ -316,7 +319,8 @@ static ParseStatus cmd_save(ParseEditor *e, const char *a) {
 static void replace_views(ParseEditor *e, ParseBuffer *original, ParseBuffer *next) {
     for (int i = 0; i < e->view_count; ++i)
         if (e->views[i].buffer == original)
-            e->views[i] = (ParseView){.buffer = next, .cursor = parse_buffer_point(next)};
+            e->views[i] = (ParseView){
+                .buffer = next, .cursor = parse_buffer_snap(next, parse_buffer_point(next), true)};
 }
 ParseStatus parse_editor_output(ParseEditor *e, ParseBuffer **slot, const char *name,
                                 const char *text, size_t len) {
@@ -426,8 +430,8 @@ static ParseStatus cmd_find(ParseEditor *e, const char *s) {
         p = parse_buffer_find(v->buffer, 0, s, strlen(s));
     if (p == SIZE_MAX)
         return PARSE_NOTFOUND;
-    v->mark = p;
-    v->cursor = p + strlen(s);
+    v->mark = parse_buffer_snap(v->buffer, p, false);
+    v->cursor = parse_buffer_snap(v->buffer, p + strlen(s), true);
     v->selecting = true;
     return PARSE_OK;
 }

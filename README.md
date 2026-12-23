@@ -6,7 +6,7 @@
 
 <p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
 
-**Parse 0.1.1** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+**Parse 0.1.2** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
 
@@ -14,7 +14,7 @@
 
 - UTF-8 gap buffer, incremental line-offset index, grapheme-aware movement, selection, undo/redo, UTF-8 file I/O with BOM and CRLF handling.
 - Multiple buffers and split panes sharing document text.
-- SDL3 frontend with hardware/software renderer selection; SDL3_ttf provides font rendering when installed.
+- SDL3 accelerated and software rendering with a reusable glyph atlas, cached text layouts and system font fallback through SDL3_ttf.
 - Emacs-inspired prefix key sequences, command palette, help prompts, and runtime settings.
 - Embedded s7 Scheme with evaluation, buffer access, registered commands, keybindings, option inspection and after-save callbacks.
 - C Tree-sitter parser, incremental reparse, syntax colors and syntax node inspection/selection.
@@ -26,7 +26,7 @@
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.1)
+## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.2)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
 - **Linux x86-64** — Install the Debian 13 dependencies below, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
@@ -84,7 +84,7 @@ ctest --preset debug
 ./build/debug/parse.exe
 ```
 
-Both platforms run a software renderer smoke test on GitHub Actions. Interactive hardware testing is still needed.
+CI tests software rendering on both platforms, offscreen OpenGL with Mesa on Linux and automatic renderer selection on Windows. Run `parse --smoke-test` to see the selected renderer and frame check. Use `parse --software --smoke-test` to test the software path explicitly. Physical GPU drivers still require testing on real devices.
 
 ### Launch
 
@@ -114,7 +114,15 @@ accent = "#58a6ff"
 
 ## International text and long lines
 
-The editor previews input method composition at the caret in documents and prompts. Only committed input enters the undo history. Each pane follows the cursor horizontally and clips long lines at grapheme boundaries. The composition preview marks the input method’s selection. Complex bidirectional layout, complete font fallback and glyph-accurate click placement are still in development.
+The editor previews input method composition at the caret in documents and prompts. Only committed input enters the undo history. Each pane follows the cursor horizontally and clips long lines at grapheme boundaries. The composition preview marks the input method’s selection. Columns count grapheme clusters, so a letter with a combining accent counts as one. Prompt Backspace and search selections respect those boundaries. Mouse clicks use measured text positions.
+
+### International text and rendering
+
+Parse shapes and right-aligns single-script Arabic (including Urdu) and Hebrew lines with compatible fonts. Horizontal keyboard movement follows logical text order. Mixed scripts, RTL text with numbers and some ligature positions remain approximate. This version does not implement the full Unicode bidirectional algorithm.
+
+For missing characters, set `PARSE_FALLBACK_FONT` to an absolute font file path before startup. Parse tries that font before system alternatives. On Debian, optional packages `fonts-noto-cjk`, `fonts-noto-core` and `fonts-noto-color-emoji` extend coverage. Windows uses installed Segoe fonts and Microsoft YaHei when available. Emoji coverage and joined sequences depend on the installed font.
+
+The renderer keeps up to 128 text layouts with a combined UTF-8 key budget of 32 KiB, plus 16 emoji textures. SDL3_ttf manages the glyph atlas separately. Font size changes and renderer resets rebuild cached resources. No font files are bundled.
 
 See [performance measurements](docs/performance.md) for the `size` and `release` presets.
 

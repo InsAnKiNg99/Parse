@@ -1,0 +1,40 @@
+#ifndef PARSE_TEXT_RENDER_H
+#define PARSE_TEXT_RENDER_H
+#include <SDL3_ttf/SDL_ttf.h>
+
+enum { TEXT_SLOTS = 128, TEXT_BYTES = 32768, TEXT_FONTS = 4 };
+typedef struct {
+    TTF_Text *text;
+    size_t len;
+    Uint64 age;
+    int width;
+    bool rtl;
+} TextRun;
+
+enum { EMOJI_SLOTS = 16, EMOJI_KEY = 96 };
+typedef struct {
+    char key[EMOJI_KEY];
+    SDL_Texture *texture;
+} Emoji;
+typedef struct {
+    SDL_Renderer *renderer;
+    Emoji emoji[EMOJI_SLOTS];
+    size_t next_emoji;
+    TTF_Font *emoji_font;
+    bool checked_emoji;
+    TTF_Font *primary, *fallbacks[TEXT_FONTS];
+    size_t count, bytes;
+    TTF_TextEngine *engine;
+    TextRun slots[TEXT_SLOTS];
+    Uint64 clock, hits, draws;
+} TextRenderer;
+
+void text_open(TextRenderer *t, float size);
+void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size);
+void text_close(TextRenderer *t);
+/* Borrowed until the next cache operation. */
+TextRun *text_run(TextRenderer *t, const char *str, size_t len);
+bool text_draw(TextRenderer *t, const char *str, SDL_Color color, float x, float y);
+float text_width(TextRenderer *t, const char *str, size_t len);
+float text_position(TextRenderer *t, const char *str, size_t len, size_t offset);
+#endif

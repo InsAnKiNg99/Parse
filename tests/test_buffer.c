@@ -15,6 +15,14 @@ int main(void) {
     ParseString s = {0};
     char ref[4096] = {0};
     size_t len = 0;
+    const char mixed[] = "e\xcc\x81界👩‍💻🇵🇰\r\nA";
+    size_t end = sizeof mixed - 4;
+    CHECK(!parse_buffer_replace(b, 0, 0, mixed, sizeof mixed - 1));
+    CHECK(parse_buffer_column(b, end) == 4 && parse_buffer_column(b, end + 3) == 1);
+    CHECK(parse_utf8_last_cluster(mixed, end) == end - 8);
+    CHECK(parse_utf8_last_cluster(mixed, end - 8) == 6);
+    CHECK(parse_utf8_last_cluster(mixed, end + 2) == end);
+    CHECK(!parse_buffer_undo(b, NULL));
     srand(9);
     for (int t = 0; t < 5000; t++) {
         size_t at = (size_t)rand() % (len + 1),

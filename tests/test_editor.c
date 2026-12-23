@@ -111,6 +111,26 @@ int main(void) {
     CHECK(!parse_editor_switch(&e, 0) && parse_editor_view(&e)->cursor == 2);
     remove("hook-test.txt");
     parse_editor_destroy(&e);
+    CHECK(!parse_editor_init(&e));
+    ParseView *unicode = parse_editor_view(&e);
+    CHECK(!parse_editor_insert(&e, "e\xcc\x81x", 4));
+    CHECK(!parse_editor_command(&e, "search", "e"));
+    CHECK(unicode->mark == 0 && unicode->cursor == 3);
+    CHECK(!parse_editor_command(&e, "search", "\xcc\x81"));
+    CHECK(unicode->mark == 0 && unicode->cursor == 3);
+    CHECK(!parse_editor_delete(&e, false) && parse_buffer_size(unicode->buffer) == 1);
+    CHECK(!parse_editor_command(&e, "undo", NULL));
+    parse_editor_destroy(&e);
+    CHECK(!parse_editor_init(&e));
+    unicode = parse_editor_view(&e);
+    CHECK(!parse_editor_insert(&e, "\xcc\x81x", 3));
+    unicode->cursor = 0;
+    CHECK(!parse_editor_split(&e, true));
+    CHECK(!parse_editor_type(&e, "e", 1, false));
+    CHECK(e.views[0].cursor == 3 && e.views[1].cursor == 3);
+    CHECK(!parse_editor_command(&e, "undo", NULL));
+    CHECK(!parse_editor_command(&e, "redo", NULL) && parse_editor_view(&e)->cursor == 3);
+    parse_editor_destroy(&e);
     puts("editor tests passed");
     return 0;
 }

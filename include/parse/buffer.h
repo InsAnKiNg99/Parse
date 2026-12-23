@@ -48,5 +48,8 @@ size_t parse_buffer_prev(const ParseBuffer *b, size_t pos);
 /* Clamp a byte offset to an extended grapheme boundary in the chosen direction. */
 size_t parse_buffer_snap(const ParseBuffer *b, size_t byte, bool forward);
 size_t parse_buffer_find(const ParseBuffer *b, size_t start, const char *needle, size_t n);
+/* Zero-based visual editing units, independent of the UTF-8 byte width. */
+size_t parse_buffer_column(const ParseBuffer *b, size_t pos);
+size_t parse_utf8_last_cluster(const char *text, size_t len);
 bool parse_utf8_valid(const char *text, size_t len);
 #endif

@@ -530,6 +530,38 @@ size_t parse_buffer_next(const ParseBuffer *b, size_t p) {
     }
     return i;
 }
+size_t parse_utf8_last_cluster(const char *text, size_t len) {
+    size_t last = 0;
+    utf8proc_int32_t prev = 0, state = 0;
+    for (size_t i = 0; i < len;) {
+        utf8proc_int32_t cp;
+        utf8proc_ssize_t n = utf8proc_iterate((const utf8proc_uint8_t *)text + i,
+                                              (utf8proc_ssize_t)(len - i > 4 ? 4 : len - i), &cp);
+        if (n <= 0)
+            return i;
+        if (i && utf8proc_grapheme_break_stateful(prev, cp, &state))
+            last = i;
+        prev = cp;
+        i += (size_t)n;
+    }
+    return last;
+}
+size_t parse_buffer_column(const ParseBuffer *b, size_t pos) {
+    if (pos > size(b))
+        pos = size(b);
+    size_t at = parse_buffer_line_start(b, parse_buffer_line_at(b, pos)), col = 0;
+    while (at < pos) {
+        /* Inside a line, adjacent ASCII bytes cannot form a cluster. */
+        if (at + 1 < pos && (unsigned char)parse_buffer_byte(b, at) < 128 &&
+            (unsigned char)parse_buffer_byte(b, at + 1) < 128)
+            at++;
+        else
+            at = parse_buffer_next(b, at);
+        if (at <= pos)
+            col++;
+    }
+    return col;
+}
 size_t parse_buffer_prev(const ParseBuffer *b, size_t p) {
     if (p > size(b))
         p = size(b);

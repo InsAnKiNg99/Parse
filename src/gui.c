@@ -14,7 +14,7 @@
 #endif
 #include <SDL3/SDL.h>
 #ifdef PARSE_HAVE_TTF
-#include <SDL3_ttf/SDL_ttf.h>
+#include "text_render.h"
 #endif
 #include <ctype.h>
 #include <stdio.h>
@@ -58,7 +58,7 @@ typedef struct {
     bool follow, redraw, captured, verify_frame, frame_ok;
     char suppress[16];
 #ifdef PARSE_HAVE_TTF
-    TTF_Font *font;
+    TextRenderer text;
 #endif
 } Gui;
 static SDL_Color col(Gui *g, int which) {
@@ -81,22 +81,30 @@ static void fill(Gui *g, SDL_FRect r, int c) {
 }
 static float width(Gui *g, const char *s, size_t n) {
 #ifdef PARSE_HAVE_TTF
-    if (g->font) {
-        int w = 0, h = 0;
-        if (n && TTF_GetStringSize(g->font, s, n, &w, &h))
-            return (float)w;
-        return 0;
+    if (g->text.primary) {
+        return text_width(&g->text, s, n);
     }
 #endif
     (void)s;
     return (float)n * g->char_w;
 }
+static float position(Gui *g, const char *s, size_t len, size_t offset) {
+#ifdef PARSE_HAVE_TTF
+    if (g->text.primary)
+        return text_position(&g->text, s, len, offset);
+#endif
+    (void)len;
+    return width(g, s, offset);
+}
 static void label(Gui *g, float x, float y, const char *s, int c) {
     if (!s || !*s)
         return;
 #ifdef PARSE_HAVE_TTF
-    if (g->font) {
-        SDL_Surface *surface = TTF_RenderText_Blended(g->font, s, 0, col(g, c));
+    if (g->text.primary) {
+        if (text_draw(&g->text, s, col(g, c), x, y))
+            return;
+        /* Surface path for renderers that cannot create an atlas. */
+        SDL_Surface *surface = TTF_RenderText_Blended(g->text.primary, s, 0, col(g, c));
         if (surface) {
             SDL_Texture *t = SDL_CreateTextureFromSurface(g->renderer, surface);
             if (t) {
@@ -117,11 +125,11 @@ static void font_refresh(Gui *g) {
         return;
     g->font_size = g->e->font_size;
 #ifdef PARSE_HAVE_TTF
-    if (g->font) {
-        TTF_SetFontSize(g->font, (float)g->font_size);
-        g->row_h = (float)TTF_GetFontHeight(g->font) + 5;
+    if (g->text.primary) {
+        text_reset(&g->text, g->renderer, (float)g->font_size);
+        g->row_h = (float)TTF_GetFontHeight(g->text.primary) + 5;
         int w = 8, h = 0;
-        TTF_GetStringSize(g->font, "M", 1, &w, &h);
+        TTF_GetStringSize(g->text.primary, "M", 1, &w, &h);
         g->char_w = (float)w;
         g->scale = 1;
         SDL_SetRenderScale(g->renderer, 1, 1);
@@ -163,10 +171,10 @@ static void caret(Gui *g, float x, float y) {
     if (g->preedit.len) {
         float w = width(g, g->preedit.data, g->preedit.len);
         fill(g, (SDL_FRect){x, y, w + 2, g->row_h}, 1);
-        float first = width(g, g->preedit.data, g->preedit_start);
-        float last = width(g, g->preedit.data, g->preedit_end);
-        if (last > first)
-            fill(g, (SDL_FRect){x + first, y, last - first, g->row_h}, 5);
+        float first = position(g, g->preedit.data, g->preedit.len, g->preedit_start);
+        float last = position(g, g->preedit.data, g->preedit.len, g->preedit_end);
+        if (last != first)
+            fill(g, (SDL_FRect){x + SDL_min(first, last), y, SDL_fabsf(last - first), g->row_h}, 5);
         label(g, x, y, g->preedit.data, 2);
         fill(g, (SDL_FRect){x, y + g->row_h - 2, w, 1}, 4);
         x += first;
@@ -203,6 +211,54 @@ static void follow_column(Gui *g, ParseView *v, size_t line, float available) {
     }
     v->left_byte = at - start + cut;
     parse_string_destroy(&s);
+}
+/* Drawing and hit testing must use the same clipped run and origin. */
+static bool visible_line(Gui *g, ParseView *v, SDL_FRect r, size_t line, size_t *at, size_t end,
+                         ParseString *s, float *x) {
+    ParseBuffer *b = v->buffer;
+    *at = line_origin(b, *at, end, v->left_byte);
+    size_t budget = (size_t)(r.w / g->char_w + 8) * 4;
+    if (line == parse_buffer_line_at(b, v->cursor) && v->cursor >= *at && v->cursor - *at > budget)
+        budget = v->cursor - *at;
+    size_t visible = min_size(end - *at, min_size(budget, 8192));
+    if (visible && *at + visible < end) {
+        size_t boundary = parse_buffer_snap(b, *at + visible, false);
+        visible = boundary > *at ? boundary - *at : 0;
+    }
+    if (parse_buffer_copy(b, *at, visible, s))
+        return false;
+    safe_display(s);
+#ifdef PARSE_HAVE_TTF
+    TextRun *run = text_run(&g->text, s->data, s->len);
+    if (run && run->rtl)
+        *x = r.x + r.w - 3 - (float)run->width;
+#else
+    (void)x;
+#endif
+    return true;
+}
+
+static size_t hit_test(Gui *g, ParseView *v, size_t at, const ParseString *s, float local) {
+    /* Compare measured positions at grapheme boundaries, including zero-width joins. */
+    size_t low = 0, high = s->len;
+    float left = position(g, s->data, s->len, 0), right = position(g, s->data, s->len, s->len);
+    bool rtl = left > right;
+    while (low < high) {
+        size_t mid = parse_buffer_snap(v->buffer, at + low + (high - low) / 2, false) - at;
+        if (mid <= low)
+            mid = parse_buffer_next(v->buffer, at + low) - at;
+        if (mid >= high)
+            break;
+        float x = position(g, s->data, s->len, mid);
+        if (rtl ? x > local : x < local) {
+            low = mid;
+            left = x;
+        } else {
+            high = mid;
+            right = x;
+        }
+    }
+    return at + (SDL_fabsf(local - left) <= SDL_fabsf(local - right) ? low : high);
 }
 static void draw_view(Gui *g, int idx, SDL_FRect r) {
     ParseEditor *e = g->e;
@@ -254,24 +310,18 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
             label(g, r.x + 2, y, n, l == line ? 4 : 3);
         }
         ParseString s = {0};
-        at = line_origin(b, at, end, v->left_byte);
-        /* Limit textures for long lines. Retain the complete prefix to the caret. */
-        size_t budget = (size_t)(r.w / g->char_w + 8) * 4;
-        if (l == line && v->cursor >= at && v->cursor - at > budget)
-            budget = v->cursor - at;
-        size_t visible = min_size(end - at, min_size(budget, 8192));
-        if (visible && at + visible < end) {
-            size_t boundary = parse_buffer_snap(b, at + visible, false);
-            visible = boundary > at ? boundary - at : 0;
-        }
-        if (parse_buffer_copy(b, at, visible, &s) == PARSE_OK) {
-            safe_display(&s);
-            float x = r.x + gutter;
+        float x = r.x + gutter;
+        if (visible_line(g, v, r, l, &at, end, &s, &x)) {
+            SDL_Rect text_clip = {(int)(r.x + gutter), (int)y, (int)SDL_max(0.0f, r.w - gutter),
+                                  (int)g->row_h};
+            SDL_SetRenderClipRect(g->renderer, &text_clip);
             size_t a = v->mark < v->cursor ? v->mark : v->cursor,
                    z = v->mark > v->cursor ? v->mark : v->cursor;
             if (v->selecting && z > at && a <= end) {
                 size_t from = a > at ? min_size(a - at, s.len) : 0, to = min_size(z - at, s.len);
-                float left = width(g, s.data, from), right = width(g, s.data, to);
+                float first = position(g, s.data, s.len, from),
+                      last = position(g, s.data, s.len, to);
+                float left = SDL_min(first, last), right = SDL_max(first, last);
                 fill(g,
                      (SDL_FRect){x + left, y, right - left + ((z > end) ? g->char_w : 0), g->row_h},
                      5);
@@ -293,10 +343,11 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
 #endif
 
             if (idx == e->active && l == line) {
-                float cx = x + width(g, s.data, min_size(v->cursor - at, s.len));
+                float cx = x + position(g, s.data, s.len, min_size(v->cursor - at, s.len));
                 if (g->prompt == PROMPT_NONE)
                     caret(g, cx, y);
             }
+            SDL_SetRenderClipRect(g->renderer, &clip);
         }
         parse_string_destroy(&s);
     }
@@ -309,7 +360,7 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     char status[512];
     snprintf(status, sizeof status, " %s%s   %zu:%zu   %s  UTF-8",
              parse_buffer_dirty(b) ? "* " : "", basename_parse(parse_buffer_name(b)), line + 1,
-             v->cursor - parse_buffer_line_start(b, line) + 1, parse_buffer_mode(b));
+             parse_buffer_column(b, v->cursor) + 1, parse_buffer_mode(b));
     SDL_Rect status_clip = {(int)r.x, (int)status_y, (int)r.w, (int)g->row_h};
     SDL_SetRenderClipRect(g->renderer, &status_clip);
     label(g, r.x + 2, status_y, status, 2);
@@ -433,7 +484,10 @@ static const char *prompt_name(Prompt p) {
 static void draw(Gui *g) {
     font_refresh(g);
     int w, h;
-    SDL_GetRenderOutputSize(g->renderer, &w, &h);
+    if (!SDL_GetRenderOutputSize(g->renderer, &w, &h) || w <= 0 || h <= 0) {
+        g->redraw = false;
+        return;
+    }
     float fw = (float)w / (float)g->scale, fh = (float)h / (float)g->scale;
     const char *items[6];
     size_t n = g->prompt == PROMPT_COMMAND ? candidates(g, items, 6) : 0;
@@ -447,7 +501,7 @@ static void draw(Gui *g) {
         label(g, 4, fh - mini, p, 4);
         float x = 4 + width(g, p, strlen(p));
         label(g, x, fh - mini, g->input.data, 2);
-        caret(g, x + width(g, g->input.data ? g->input.data : "", g->input.len), fh - mini);
+        caret(g, x + position(g, g->input.data, g->input.len, g->input.len), fh - mini);
         for (size_t i = 0; i < n; i++) {
             float y = fh - mini + (float)(i + 1) * g->row_h;
             if ((int)i == g->candidate)
@@ -1042,9 +1096,7 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
             return;
         }
         if (c == SDLK_BACKSPACE && g->input.len) {
-            size_t n = g->input.len - 1;
-            while (n && ((unsigned char)g->input.data[n] & 0xc0u) == 0x80u)
-                n--;
+            size_t n = parse_utf8_last_cluster(g->input.data, g->input.len);
             g->input.len = n;
             g->input.data[n] = 0;
             g->candidate = 0;
@@ -1176,6 +1228,12 @@ static void event(Gui *g, SDL_Event *ev) {
     case SDL_EVENT_QUIT:
         run(g, "quit", NULL);
         break;
+    case SDL_EVENT_RENDER_DEVICE_RESET:
+    case SDL_EVENT_RENDER_TARGETS_RESET:
+        g->font_size = 0;
+        g->redraw = true;
+        break;
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_EXPOSED:
         g->redraw = true;
@@ -1254,13 +1312,13 @@ static void event(Gui *g, SDL_Event *ev) {
                        p = parse_buffer_line_start(v->buffer, line),
                        end = parse_buffer_line_end(v->buffer, line);
                 float gutter = g->e->numbers == PARSE_NUMBERS_OFF ? 8 : 7 * g->char_w;
-                p = line_origin(v->buffer, p, end, v->left_byte);
-                float local = x - r.x - gutter;
-                size_t n = local > 0 ? (size_t)(local / g->char_w) : 0;
-                while (n-- && p < end)
-                    p = parse_buffer_next(v->buffer, p);
-                v->cursor = p;
-                v->selecting = false;
+                ParseString visible = {0};
+                float origin = r.x + gutter;
+                if (visible_line(g, v, r, line, &p, end, &visible, &origin)) {
+                    v->cursor = hit_test(g, v, p, &visible, x - origin);
+                    v->selecting = false;
+                }
+                parse_string_destroy(&visible);
                 g->redraw = true;
                 break;
             }
@@ -1303,21 +1361,8 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     }
 #ifdef PARSE_HAVE_TTF
     if (TTF_Init()) {
-        const char *font = getenv("PARSE_FONT");
-        if (font)
-            g.font = TTF_OpenFont(font, (float)e->font_size);
-#ifdef _WIN32
-        if (!g.font)
-            g.font = TTF_OpenFont("C:/Windows/Fonts/consola.ttf", (float)e->font_size);
-#else
-        if (!g.font)
-            g.font = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-                                  (float)e->font_size);
-        if (!g.font)
-            g.font = TTF_OpenFont("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-                                  (float)e->font_size);
-#endif
-        if (!g.font)
+        text_open(&g.text, (float)e->font_size);
+        if (!g.text.primary)
             parse_editor_message(e, "Font unavailable: set PARSE_FONT to a TTF font");
     }
 #else
@@ -1329,6 +1374,23 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     draw(&g);
     int exit_code = 0;
     if (smoke) {
+#ifdef PARSE_HAVE_TTF
+        if (g.text.primary) {
+            Uint64 draws = g.text.draws, hits = g.text.hits;
+            draw(&g);
+            if (!draws || g.text.hits == hits || g.text.draws == draws)
+                exit_code = 1;
+            SDL_Event reset = {.type = SDL_EVENT_RENDER_DEVICE_RESET};
+            event(&g, &reset);
+            if (!g.redraw || g.font_size)
+                exit_code = 1;
+            draw(&g);
+            if (!g.text.bytes || g.text.bytes > TEXT_BYTES)
+                exit_code = 1;
+            printf("Renderer text draws %llu, cache hits %llu, fallback fonts %zu\n",
+                   (unsigned long long)g.text.draws, (unsigned long long)g.text.hits, g.text.count);
+        }
+#endif
         if (!decoded_icon) {
             fprintf(stderr, "Cannot decode embedded window icon\n");
             exit_code = 1;
@@ -1384,8 +1446,45 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             event(&g, &commit);
             if (g.preedit.len || g.input.len != 3 || parse_buffer_size(doc))
                 exit_code = 1;
+            SDL_Event cluster = {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = "e\xcc\x81"}};
+            SDL_KeyboardEvent back = {.key = SDLK_BACKSPACE};
+            event(&g, &cluster);
+            key(&g, &back);
+            if (g.input.len != 3)
+                exit_code = 1;
             g.prompt = PROMPT_NONE;
             parse_string_destroy(&g.input);
+            ParseView *current = parse_editor_view(e);
+            const char combined[] = "e\xcc\x81W";
+            if (parse_editor_insert(e, combined, sizeof combined - 1))
+                exit_code = 1;
+            draw(&g);
+            float margin = e->numbers == PARSE_NUMBERS_OFF ? 8 : 7 * g.char_w;
+            SDL_Event click = {
+                .button = {.type = SDL_EVENT_MOUSE_BUTTON_DOWN,
+                           .x = (g.rects[e->active].x + margin + width(&g, combined, 3) * 0.85f) *
+                                (float)g.scale,
+                           .y = (g.rects[e->active].y + 2) * (float)g.scale}};
+            event(&g, &click);
+            if (current->cursor != 3 || parse_editor_command(e, "undo", NULL))
+                exit_code = 1;
+#ifdef PARSE_HAVE_TTF
+            if (g.text.primary) {
+                const char urdu[] = "پاکستان";
+                if (parse_editor_insert(e, urdu, sizeof urdu - 1))
+                    exit_code = 1;
+                draw(&g);
+                click.button.x = g.rects[e->active].x + g.rects[e->active].w - 3;
+                event(&g, &click);
+                if (current->cursor != 0)
+                    exit_code = 1;
+                click.button.x = g.rects[e->active].x + margin;
+                event(&g, &click);
+                if (current->cursor != sizeof urdu - 1 || parse_editor_command(e, "undo", NULL))
+                    exit_code = 1;
+                printf("Unicode cursor and click checks: %s\n", exit_code ? "failed" : "passed");
+            }
+#endif
             char long_line[10002];
             for (size_t i = 0; i < sizeof long_line; i += 3)
                 memcpy(long_line + i, "\xe4\xbd\xa0", 3);
@@ -1497,8 +1596,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     parse_string_destroy(&g.input);
     parse_string_destroy(&g.preedit);
 #ifdef PARSE_HAVE_TTF
-    if (g.font)
-        TTF_CloseFont(g.font);
+    text_close(&g.text);
     TTF_Quit();
 #endif
     SDL_DestroyRenderer(g.renderer);
