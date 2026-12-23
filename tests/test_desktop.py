@@ -1,0 +1,120 @@
+"""Drive the real application event loop in an isolated Windows or X11 desktop."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def windows_keys(pid):
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    user = c.WinDLL("user32", use_last_error=True)
+    callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    user.EnumWindows.argtypes = (callback, w.LPARAM)
+    user.IsWindowVisible.argtypes = (w.HWND,)
+    user.GetWindowThreadProcessId.argtypes = (w.HWND, c.POINTER(w.DWORD))
+    user.GetWindowTextW.argtypes = (w.HWND, w.LPWSTR, c.c_int)
+    user.PostMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+    windows = []
+
+    @callback
+    def visit(handle, unused):
+        owner = w.DWORD()
+        user.GetWindowThreadProcessId(handle, c.byref(owner))
+        title = c.create_unicode_buffer(256)
+        if owner.value == pid and user.IsWindowVisible(handle):
+            user.GetWindowTextW(handle, title, len(title))
+            if title.value == "Parse":
+                windows.append(handle)
+        return True
+
+    user.EnumWindows(visit, 0)
+    if len(windows) != 1:
+        raise RuntimeError(f"Expected one visible Parse window for {pid}, found {windows}")
+
+    def press(number):
+        vk = 0x70 + number - 1
+        scan = user.MapVirtualKeyW(vk, 0) << 16
+        for msg, flags in [(0x100, 0), (0x101, 0xC0000000)]:
+            if not user.PostMessageW(windows[0], msg, vk, scan | flags | 1):
+                raise c.WinError(c.get_last_error())
+
+    return press
+
+
+def linux_keys(pid):
+    window = subprocess.check_output(
+        ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", "^Parse$"],
+        timeout=5, text=True).splitlines()
+    if len(window) != 1:
+        raise RuntimeError(f"Expected one visible Parse window for {pid}, found {window}")
+    subprocess.run(["xdotool", "windowfocus", "--sync", window[0]], check=True, timeout=5)
+
+    def press(number):
+        subprocess.run(["xdotool", "key", f"F{number}"], check=True, timeout=5)
+
+    return press
+
+
+def wait_for(process, condition):
+    deadline = time.monotonic() + 12
+    while not condition():
+        if process.poll() is not None or time.monotonic() >= deadline:
+            raise RuntimeError(f"Editor did not reach {condition.__name__}, exit={process.poll()}")
+        time.sleep(0.02)
+
+
+def scenario(binary, root):
+    init = root / "bindings.scm"
+    init.write_text("""(register-command! 'test-edit "Insert Unicode"
+                          (lambda (arg) (insert-text! "café 世界")))
+(define-key! "F5" 'split-window-right)
+(define-key! "F6" 'test-edit)
+(define-key! "F7" 'save-buffer)
+(define-key! "F8" 'quit)
+(define-key! "F9" 'undo)
+(define-key! "F10" 'redo)
+""", encoding="utf-8")
+    source = root / "desktop test.txt"
+    source.write_bytes(b"original\r\n")
+    frame = root / "frame.bmp"
+    env = dict(os.environ, SDL_VIDEODRIVER="windows" if os.name == "nt" else "x11",
+               PARSE_SMOKE_SCREENSHOT=str(frame))
+    if os.name == "nt":
+        env["PATH"] = os.pathsep.join([str(Path(env["SystemRoot"]) / "System32"), env["SystemRoot"]])
+    args = [binary, "--portable", "--software", "--init", init, source]
+    start = time.monotonic()
+    with subprocess.Popen(args, cwd=root, env=env) as process:
+        try:
+            def rendered():
+                return frame.is_file() and frame.stat().st_size > 100000
+
+            wait_for(process, rendered)
+            elapsed = time.monotonic() - start
+            time.sleep(0.2)
+            press = (windows_keys if os.name == "nt" else linux_keys)(process.pid)
+            for number in (5, 6, 9, 10, 7):
+                press(number)
+                time.sleep(0.05)
+
+            def saved():
+                return source.read_bytes() == "café 世界original\r\n".encode()
+
+            wait_for(process, saved)
+            press(8)
+            if process.wait(timeout=10):
+                raise RuntimeError("Unclean shutdown")
+            print(f"Desktop {env['SDL_VIDEODRIVER']} passed split/edit/undo/redo/save/quit, "
+                  f"first screenshot observed in {elapsed * 1000:.0f} ms")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="Parse desktop ") as temp:
+        scenario(Path(sys.argv[1]).resolve(), Path(temp))

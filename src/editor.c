@@ -306,6 +306,49 @@ static ParseStatus cmd_save(ParseEditor *e, const char *a) {
                                 : "Saved");
     return PARSE_OK;
 }
+static void replace_views(ParseEditor *e, ParseBuffer *original, ParseBuffer *next) {
+    for (int i = 0; i < e->view_count; ++i)
+        if (e->views[i].buffer == original)
+            e->views[i] = (ParseView){.buffer = next};
+}
+static ParseStatus cmd_reload(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseBuffer *b = buf(e);
+    if (e->running_after_save || parse_buffer_dirty(b))
+        return PARSE_CONFLICT;
+    if (!*parse_buffer_path(b))
+        return PARSE_INVALID;
+    ParseStatus r = parse_buffer_open(b, parse_buffer_path(b));
+    if (!r)
+        replace_views(e, b, b);
+    return r;
+}
+static ParseStatus cmd_kill(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseBuffer *b = buf(e);
+    if (e->running_after_save || parse_buffer_dirty(b))
+        return PARSE_CONFLICT;
+    if (parse_buffer_generated(b))
+        return PARSE_UNSUPPORTED;
+    ParseBuffer **items = e->buffers.data;
+    size_t count = e->buffers.len, at = 0;
+    while (at < count && items[at] != b)
+        ++at;
+    if (at == count)
+        return PARSE_INVALID;
+    ParseBuffer *next = count == 1 ? parse_buffer_create() : items[(at + 1) % count];
+    if (!next)
+        return PARSE_NOMEM;
+    if (count == 1)
+        items[0] = next;
+    else {
+        memmove(items + at, items + at + 1, (count - at - 1) * sizeof *items);
+        e->buffers.len--;
+    }
+    replace_views(e, b, next);
+    parse_buffer_destroy(b);
+    return PARSE_OK;
+}
 static ParseStatus cmd_next(ParseEditor *e, const char *a) {
     (void)a;
     for (size_t i = 0; i < e->buffers.len; i++)
@@ -430,6 +473,8 @@ static const ParseCommand builtins[] = {
     {"find-file", "Open an existing UTF-8 file", cmd_open},
     {"new-buffer", "Create an empty buffer", cmd_new},
     {"save-buffer", "Save buffer (optional path)", cmd_save},
+    {"revert-buffer", "Reload a clean buffer from disk", cmd_reload},
+    {"kill-buffer", "Close a saved document in all its panes", cmd_kill},
     {"switch-buffer", "Cycle buffers", cmd_next},
     {"split-window-right", "Split selected pane left/right", cmd_right},
     {"split-window-below", "Split selected pane top/bottom", cmd_below},
@@ -562,6 +607,7 @@ ParseStatus parse_editor_init(ParseEditor *e) {
                                           {"M-g p", "previous-error"},
                                           {"C-x C-s", "save-buffer"},
                                           {"C-x b", "switch-buffer"},
+                                          {"C-x k", "kill-buffer"},
                                           {"C-x 2", "split-window-below"},
                                           {"C-x 3", "split-window-right"},
                                           {"C-x o", "other-window"},

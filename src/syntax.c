@@ -7,7 +7,7 @@ struct ParseSyntax {
     TSQuery *query;
     TSTree *tree;
     ParseString text;
-    const ParseBuffer *owner;
+    uint64_t owner;
     uint64_t revision;
 };
 static TSPoint point(const char *s, size_t n) {
@@ -58,7 +58,7 @@ void parse_syntax_destroy(ParseSyntax *s) {
 ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b) {
     if (!s || !b)
         return PARSE_INVALID;
-    if (s->tree && s->owner == b && s->revision == parse_buffer_revision(b))
+    if (s->tree && s->owner == parse_buffer_id(b) && s->revision == parse_buffer_revision(b))
         return PARSE_OK;
     if (parse_buffer_size(b) > 8 * 1024 * 1024)
         return PARSE_UNSUPPORTED;
@@ -67,7 +67,7 @@ ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b) {
     if (r)
         return r;
     TSTree *previous = NULL;
-    if (s->tree && s->owner == b) {
+    if (s->tree && s->owner == parse_buffer_id(b)) {
         previous = ts_tree_copy(s->tree);
         size_t prefix = 0, old_end = s->text.len, new_end = next.len;
         while (prefix < old_end && prefix < new_end && s->text.data[prefix] == next.data[prefix])
@@ -97,7 +97,7 @@ ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b) {
     parse_string_destroy(&s->text);
     s->text = next;
     s->tree = tree;
-    s->owner = b;
+    s->owner = parse_buffer_id(b);
     s->revision = parse_buffer_revision(b);
     return PARSE_OK;
 }

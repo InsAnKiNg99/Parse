@@ -1,4 +1,5 @@
 #include "parse/editor.h"
+#include "parse/platform.h"
 #include <string.h>
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
@@ -72,6 +73,23 @@ int main(void) {
     CHECK(calls == 1 && !e.running_after_save && strstr(e.message.data, "failed"));
     CHECK(parse_editor_after_save(&e, NULL) == PARSE_OK);
     CHECK(parse_editor_command(&e, "save-buffer", NULL) == PARSE_OK && calls == 1);
+    CHECK(!parse_editor_split(&e, true));
+    CHECK(!parse_write_file("hook-test.txt", "ok", 2));
+    CHECK(!parse_editor_command(&e, "revert-buffer", NULL));
+    CHECK(!e.views[0].cursor && !e.views[1].cursor && parse_buffer_size(e.views[1].buffer) == 2);
+    CHECK(!parse_editor_insert(&e, "a", 1));
+    CHECK(parse_editor_command(&e, "kill-buffer", NULL) == PARSE_CONFLICT);
+    CHECK(parse_editor_command(&e, "revert-buffer", NULL) == PARSE_CONFLICT);
+    CHECK(!parse_editor_command(&e, "undo", NULL));
+    size_t count = e.buffers.len;
+    CHECK(!parse_editor_command(&e, "kill-buffer", NULL));
+    CHECK(e.views[0].buffer == e.views[1].buffer && e.buffers.len == (count > 1 ? count - 1 : 1));
+    parse_editor_destroy(&e);
+    CHECK(!parse_editor_init(&e));
+    parse_alloc_fail_after(0);
+    CHECK(parse_editor_command(&e, "kill-buffer", NULL) == PARSE_NOMEM);
+    parse_alloc_fail_after(SIZE_MAX);
+    CHECK(!parse_editor_command(&e, "kill-buffer", NULL) && e.buffers.len == 1);
     remove("hook-test.txt");
     parse_editor_destroy(&e);
     puts("editor tests passed");

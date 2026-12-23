@@ -567,10 +567,12 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     }
     if ((!strcmp(cmd, "save-buffer") && (!arg || !*arg) &&
          !*parse_buffer_path(parse_editor_view(g->e)->buffer)) ||
-        !strcmp(cmd, "save-as")) {
+        (!strcmp(cmd, "save-as") && (!arg || !*arg))) {
         begin_prompt(g, PROMPT_SAVE);
         return;
     }
+    if (!strcmp(cmd, "save-as"))
+        cmd = "save-buffer";
     if (!strcmp(cmd, "search") && (!arg || !*arg)) {
         begin_prompt(g, PROMPT_SEARCH);
         return;
@@ -908,6 +910,11 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     ParseStatus r = parse_editor_command(g->e, cmd, arg);
     if (r == PARSE_CONFLICT && quitting)
         begin_prompt(g, PROMPT_QUIT);
+    else if (r == PARSE_CONFLICT && !strcmp(cmd, "save-buffer"))
+        report(g, PARSE_OK,
+               "File changed, missing or already exists. Use M-x save-as with a new name.");
+    else if (r == PARSE_CONFLICT && (!strcmp(cmd, "kill-buffer") || !strcmp(cmd, "revert-buffer")))
+        report(g, PARSE_OK, "Save or undo changes first.");
     else
         report(g, r, NULL);
 }
@@ -1026,7 +1033,7 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         run(g, "paste", NULL);
         return;
     }
-    if (ctrl || alt || g->e->pending_keys.len) {
+    if (ctrl || alt || g->e->pending_keys.len || (c >= SDLK_F1 && c <= SDLK_F12)) {
         char seq[64], keyname[32];
         const char *raw = SDL_GetKeyName(c);
         if (c == SDLK_SPACE)
@@ -1079,11 +1086,12 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         return;
     }
     ParseView *v = parse_editor_view(g->e);
-    if (shift && !v->selecting) {
+    bool moving = c == SDLK_LEFT || c == SDLK_RIGHT || c == SDLK_UP || c == SDLK_DOWN ||
+                  c == SDLK_HOME || c == SDLK_END;
+    if (moving && shift && !v->selecting) {
         v->mark = v->cursor;
         v->selecting = true;
-    } else if (!shift && (c == SDLK_LEFT || c == SDLK_RIGHT || c == SDLK_UP || c == SDLK_DOWN ||
-                          c == SDLK_HOME || c == SDLK_END))
+    } else if (moving && !shift)
         v->selecting = false;
     switch (c) {
     case SDLK_LEFT:
@@ -1125,6 +1133,7 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
 }
 static void event(Gui *g, SDL_Event *ev) {
     switch (ev->type) {
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
     case SDL_EVENT_QUIT:
         run(g, "quit", NULL);
         break;
@@ -1279,6 +1288,17 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             exit_code = 1;
         else {
             ParseBuffer *doc = parse_editor_view(e)->buffer;
+            SDL_KeyboardEvent shift = {.key = SDLK_LSHIFT, .mod = SDL_KMOD_SHIFT};
+            key(&g, &shift);
+            if (parse_editor_view(e)->selecting)
+                exit_code = 1;
+            if (parse_editor_bind(e, "F7", "split-window-right"))
+                exit_code = 1;
+            int before = e->view_count;
+            SDL_KeyboardEvent split = {.key = SDLK_F7};
+            key(&g, &split);
+            if (e->view_count != before + 1 || parse_editor_close_view(e))
+                exit_code = 1;
             SDL_Event compose = {.edit = {.type = SDL_EVENT_TEXT_EDITING, .text = "ni"}};
             SDL_Event enter = {.key = {.type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN}};
             SDL_Event commit = {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = "\xe4\xbd\xa0"}};

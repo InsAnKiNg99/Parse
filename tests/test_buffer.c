@@ -83,7 +83,16 @@ int main(void) {
     CHECK(parse_buffer_set_mode(b, "bad name") == PARSE_INVALID);
     CHECK(!strcmp(parse_buffer_mode(b), "example-mode") && !parse_buffer_dirty(b));
     CHECK(parse_buffer_set_mode(b, "auto") == PARSE_OK && !strcmp(parse_buffer_mode(b), "python"));
-    remove("mode-test.py");
+    CHECK(!parse_buffer_replace(b, 0, 1, "z", 1));
+    CHECK(!parse_write_file("mode-test.py", "modified file", 13));
+    CHECK(parse_buffer_save(b, NULL) == PARSE_CONFLICT && parse_buffer_dirty(b));
+    CHECK(!parse_read_file("mode-test.py", &s) && !strcmp(s.data, "modified file"));
+    CHECK(parse_buffer_save(b, "parse-buffer-test.txt") == PARSE_CONFLICT);
+    CHECK(!strcmp(parse_buffer_path(b), "mode-test.py"));
+    CHECK(!remove("mode-test.py"));
+    CHECK(parse_buffer_save(b, NULL) == PARSE_CONFLICT && parse_buffer_dirty(b));
+    CHECK(!parse_buffer_save(b, "recovered.txt") && !parse_buffer_dirty(b));
+    CHECK(!remove("recovered.txt"));
     remove("parse-buffer-test.txt");
     parse_string_destroy(&s);
     parse_buffer_destroy(b);

@@ -18,7 +18,7 @@ struct ParseBuffer {
     bool crlf, bom;
     Edit *history;
     size_t history_len, history_cap, history_pos, history_bytes;
-    uint64_t revision, state, saved, next_state;
+    uint64_t id, revision, state, saved, next_state, disk_stamp;
 };
 bool parse_utf8_valid(const char *text, size_t len) {
     if (!text && len)
@@ -36,6 +36,7 @@ bool parse_utf8_valid(const char *text, size_t len) {
 }
 static size_t size(const ParseBuffer *b) { return b->cap - (b->hi - b->lo); }
 size_t parse_buffer_size(const ParseBuffer *b) { return b ? size(b) : 0; }
+uint64_t parse_buffer_id(const ParseBuffer *b) { return b->id; }
 uint64_t parse_buffer_revision(const ParseBuffer *b) { return b->revision; }
 bool parse_buffer_dirty(const ParseBuffer *b) { return b->state != b->saved; }
 bool parse_buffer_crlf(const ParseBuffer *b) { return b->crlf; }
@@ -118,7 +119,9 @@ ParseBuffer *parse_buffer_create(void) {
     ParseBuffer *b = parse_alloc(sizeof *b);
     if (!b)
         return NULL;
-    *b = (ParseBuffer){0};
+    /* Buffers belong to the editor thread. Cache keys must survive allocator reuse. */
+    static uint64_t sequence;
+    *b = (ParseBuffer){.id = ++sequence};
     b->cap = 256;
     b->hi = b->cap;
     b->data = parse_alloc(b->cap);
@@ -390,6 +393,7 @@ ParseStatus parse_buffer_open(ParseBuffer *b, const char *path) {
         parse_string_destroy(&s);
         return PARSE_NOMEM;
     }
+    t->disk_stamp = parse_content_stamp(s.data, s.len);
     size_t off = 0;
     if (s.len >= 3 && !memcmp(s.data, "\xef\xbb\xbf", 3)) {
         t->bom = true;
@@ -430,9 +434,14 @@ ParseStatus parse_buffer_save(ParseBuffer *b, const char *path) {
         if (!r)
             r = parse_string_append(&out, s.data, s.len);
     }
-    if (!r)
-        r = parse_write_file(name.data, b->bom ? out.data : s.data, b->bom ? out.len : s.len);
+    ParseString *image = b->bom ? &out : &s;
     if (!r) {
+        bool current = !strcmp(parse_buffer_path(b), name.data);
+        r = parse_write_checked(name.data, image->data, image->len,
+                                current ? &b->disk_stamp : NULL);
+    }
+    if (!r) {
+        b->disk_stamp = parse_content_stamp(image->data, image->len);
         parse_string_destroy(&b->path);
         b->path = name;
         name = (ParseString){0};

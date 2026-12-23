@@ -8,7 +8,7 @@ jobs:
     container: debian:trixie
     steps:
       - name: Install build dependencies
-        run: apt-get update && apt-get install -y bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libgl1-mesa-dri libegl1 libgl1 libsodium-dev libarchive-dev libcurl4-openssl-dev
+        run: apt-get update && apt-get install -y xvfb xauth xdotool fonts-dejavu-core bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libgl1-mesa-dri libegl1 libgl1 libsodium-dev libarchive-dev libcurl4-openssl-dev
       - name: Check out the triggering SHA-256 commit
         shell: bash
         run: |
@@ -33,9 +33,17 @@ jobs:
           cmake --install build/size --prefix "$PWD/stage" --strip
           SDL_VIDEODRIVER=dummy stage/bin/parse --portable --software --smoke-test
           stage/bin/parse-pkg --help
+          cmake --build --preset size --target parse_buffer_bench
+          build/size/parse_buffer_bench
           python3 benchmarks/linux_baseline.py stage
           cd stage
           cmake -E tar czf ../parse-linux-x86_64.tar.gz bin include share
+      - name: Verify the extracted Linux archive in a native X11 window
+        run: |
+          mkdir "Linux Test"
+          tar -xzf parse-linux-x86_64.tar.gz -C "Linux Test"
+          "Linux Test/bin/parse-pkg" --help
+          xvfb-run -a python3 tests/test_desktop.py "Linux Test/bin/parse"
       - uses: actions/upload-artifact@v4
         with:
           name: parse-linux-x86_64
@@ -74,6 +82,8 @@ jobs:
           cp "$prefix"/bin/*.dll build/size/
           test -f build/size/parse-pkg.exe
           ctest --preset size
+          cmake --build --preset size --target parse_buffer_bench
+          build/size/parse_buffer_bench.exe
           cmake --install build/size --prefix "$PWD/stage" --strip
           cp "$prefix"/bin/*.dll stage/bin/
           cp -r "$prefix/notices" stage/share/parse/runtime
@@ -90,6 +100,12 @@ jobs:
           set -e
           python -B tools/verify_portable.py "Portable Full" parse-windows-x86_64-portable.zip
           python -m zipfile -c parse-windows-runtime-sources.zip runtime-sources
+      - name: Verify the extracted Windows ZIP in a native Win32 window
+        shell: msys2 {0}
+        run: |
+          set -e
+          python -m zipfile -e parse-windows-x86_64-portable.zip "Windows Test"
+          python tests/test_desktop.py "Windows Test/Parse/bin/parse.exe"
       - name: Sample the full Windows idle working set
         shell: pwsh
         run: |

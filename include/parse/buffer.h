@@ -16,6 +16,7 @@ ParseStatus parse_buffer_set_mode(ParseBuffer *b, const char *mode);
 const char *parse_buffer_path(const ParseBuffer *b);
 size_t parse_buffer_size(const ParseBuffer *b);
 bool parse_buffer_dirty(const ParseBuffer *b);
+uint64_t parse_buffer_id(const ParseBuffer *b);
 uint64_t parse_buffer_revision(const ParseBuffer *b);
 bool parse_buffer_crlf(const ParseBuffer *b);
 char parse_buffer_byte(const ParseBuffer *b, size_t at);

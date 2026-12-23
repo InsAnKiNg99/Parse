@@ -78,7 +78,32 @@ ParseStatus parse_read_file(const char *path, ParseString *out) {
     *out = s;
     return PARSE_OK;
 }
-ParseStatus parse_write_file(const char *path, const char *data, size_t len) {
+/* A change detector for ordinary external edits, not an authentication primitive. */
+static uint64_t stamp_update(uint64_t stamp, const char *data, size_t len) {
+    for (size_t i = 0; i < len; ++i)
+        stamp = (stamp ^ (unsigned char)data[i]) * UINT64_C(1099511628211);
+    return stamp;
+}
+uint64_t parse_content_stamp(const char *data, size_t len) {
+    return stamp_update(UINT64_C(14695981039346656037), data, len);
+}
+static ParseStatus check_original(const char *path, uint64_t baseline) {
+    FILE *file = parse_fopen(path, "rb");
+    if (!file)
+        return errno == ENOENT ? PARSE_CONFLICT : PARSE_IO;
+    uint64_t stamp = parse_content_stamp(NULL, 0);
+    char block[16384];
+    size_t n;
+    while ((n = fread(block, 1, sizeof block, file)))
+        stamp = stamp_update(stamp, block, n);
+    bool failed = ferror(file) != 0;
+    if (fclose(file) || failed)
+        return PARSE_IO;
+    return stamp == baseline ? PARSE_OK : PARSE_CONFLICT;
+}
+static ParseStatus write_atomic(const char *path, const char *data, size_t len, bool guarded,
+                                const uint64_t *baseline) {
+    bool exclusive = guarded && !baseline;
     if (!path || !*path || (!data && len))
         return PARSE_INVALID;
 #ifdef _WIN32
@@ -116,12 +141,20 @@ ParseStatus parse_write_file(const char *path, const char *data, size_t len) {
         if (fclose(f))
             ok = false;
     }
-    if (ok)
-        ok = MoveFileExW(tmp, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-    if (!ok)
+    ParseStatus r = ok ? PARSE_OK : PARSE_IO;
+    if (!r && baseline)
+        r = check_original(path, *baseline);
+    DWORD flags = MOVEFILE_WRITE_THROUGH;
+    if (!exclusive)
+        flags |= MOVEFILE_REPLACE_EXISTING;
+    if (!r && !MoveFileExW(tmp, target, flags)) {
+        DWORD err = GetLastError();
+        r = (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) ? PARSE_CONFLICT : PARSE_IO;
+    }
+    if (r)
         DeleteFileW(tmp);
     parse_free(target);
-    return ok ? PARSE_OK : PARSE_IO;
+    return r;
 #else
     struct stat st;
     int found = lstat(path, &st);
@@ -158,13 +191,26 @@ ParseStatus parse_write_file(const char *path, const char *data, size_t len) {
         if (fclose(f))
             r = PARSE_IO;
     }
-    if (!r && rename(tmp.data, path))
+    if (!r && baseline)
+        r = check_original(path, *baseline);
+    if (!r && exclusive) {
+        if (link(tmp.data, path))
+            r = errno == EEXIST ? PARSE_CONFLICT : PARSE_IO;
+    } else if (!r && rename(tmp.data, path))
         r = PARSE_IO;
-    if (r)
+    if (r || exclusive)
         unlink(tmp.data);
     parse_string_destroy(&tmp);
     return r;
 #endif
+}
+
+ParseStatus parse_write_file(const char *path, const char *data, size_t len) {
+    return write_atomic(path, data, len, false, NULL);
+}
+ParseStatus parse_write_checked(const char *path, const char *data, size_t len,
+                                const uint64_t *baseline) {
+    return write_atomic(path, data, len, true, baseline);
 }
 
 #ifdef _WIN32
