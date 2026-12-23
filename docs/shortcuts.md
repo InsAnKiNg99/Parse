@@ -8,12 +8,33 @@
 - **Keep your settings** in portable mode by running `save-settings`. You can also set `keymap = "desktop"` or `keymap = "emacs"` under `[editor]` in parse.toml. Run `desktop-keymap` or `emacs-keymap` to select one explicitly.
 - **Browse commands** with Up, Down, Page Up or Page Down. Complete a name with Tab and run it with Enter. Exact names win over partial matches. Ctrl+V pastes the first clipboard line into a prompt and Ctrl+U clears the prompt.
 - **Navigate and select** with the arrows, Home, End and Page Up or Page Down. Add Ctrl to Left or Right to move by word, or to Home or End for document boundaries. Hold Shift to extend the selection. Drag, Shift+click, double-click or triple-click for mouse selection.
-- **Find and replace** with `search`, F3 and Shift+F3. Search is literal, case-sensitive and wraps. Run `replace` or `replace-all` and answer both prompts. Leave the replacement empty to delete matches. Inline syntax is `replace-all old|new`. Use prompts if the search contains a vertical bar. Matches expand to whole grapheme clusters. Replace All covers the full document and uses one edit within the undo history budget.
+- **Find and replace** with `search`, F3 and Shift+F3. Use Alt+R for regex, Alt+C for ignore case and Ctrl+Shift+H for Replace All.
 - **Edit lines** with Alt+Up or Alt+Down to move the current line, Ctrl+Shift+D to duplicate it and Ctrl+Shift+K to delete it. Tab indents selected lines and Shift+Tab removes an indent. Alt+semicolon toggles comments using // for C, a semicolon for Scheme and # otherwise.
 - **Manage files** with Ctrl+O, Ctrl+Shift+S and Ctrl+F2 for Save All. New documents need a filename before Save All can include them. Save As requires an unused destination. Use `select-buffer 2` to jump to buffer number 2.
 - **Split panes** with `split-window-right` or `split-window-below`, press F6 to focus the next pane and use `delete-window` or `delete-other-windows` to change the layout.
 - **Inspect commands** with `describe-function zoom-in`, `describe-key C-s` and `describe-variable keymap`. `list-commands` includes registered extensions. Use `set-variable font-size 20` to change a variable.
 - **Browse directories** with `open-directory PATH`. In a listing, Enter opens the entry, Backspace goes up and F5 refreshes. Deletion is permanent and requires explicit confirmation.
+
+## Search and replacement
+
+Open Find with Ctrl+S (Emacs) or Ctrl+F (desktop). Find starts at the cursor and wraps. F3 repeats forward and Shift+F3 repeats backward. In a pattern prompt, Up and Down browse the last 16 distinct queries in this session. Return on an empty Find prompt repeats the last search.
+
+Both modes start off. Alt+R toggles PCRE2 regex syntax and Alt+C toggles Unicode case-insensitive matching. The switches are independent and stay active across buffers. Explicit commands such as `search-regex` enable the named option and leave the other unchanged. `search-literal` turns off regex. Recall a query with the current switches or change them while the pattern prompt is open.
+
+Run `count-matches` to check the document before editing. `replace` uses the current match or searches from the selection start or cursor. `replace-all` changes non-overlapping matches across the entire document as one undoable edit. Enter the pattern and replacement at separate prompts. An empty replacement deletes matches. Inline commands and Scheme use `pattern|replacement` split at the first vertical bar. Use the prompts for alternation.
+
+| Regex pattern | Replacement | Example |
+|---|---|---|
+| `(\w+)-(\d+)` | `$2:$1` | `item-42` → `42:item` |
+| `(?<name>\w+)` | `[${name}]` | `cat` → `[cat]` |
+| `^` | `> ` | Prefix each matched line |
+| `\d+` | `$$$0` | `42` → `$42` |
+
+In regex mode, `$0` expands the full match, `$$` inserts a dollar, `\n` inserts a line feed and `\\` inserts a backslash. In literal mode replacement text is copied verbatim. Anchors are multiline with CRLF, CR or LF. Use `(?s)` for dot to span newlines. Matching is code-point based, without normalization. Use `\X` for a grapheme. Visual selections cover whole graphemes while replacement changes only matched code points. Byte matching with `\C` is disabled.
+
+Use `customize` and `save-settings` or set TOML booleans `search_regex` and `case_fold_search` under `[editor]`. Scheme accepts `(set-option! 'case-fold-search 'on)` and `(set-option! 'search-regex 'off)`. History stays in memory.
+
+Patterns are limited to 65,536 UTF-8 bytes and PCRE2 compilation limits. Complex searches run synchronously with match, depth, heap and elapsed-time checks. Scans can allocate a document snapshot. Replacement refuses changes if the old and new spans together exceed 16 MiB, including text between matches.
 
 ## Default bindings
 
@@ -97,6 +118,8 @@ Mode-specific or custom bindings may override this table. A dash indicates a pre
 | `C-S-a` | `select-all` | `select-all` |
 | `C-S-p` | `execute-command` | `execute-command` |
 | `C-S-h` | `replace-all` | `replace-all` |
+| `M-c` | `toggle-case-fold` | `toggle-case-fold` |
+| `M-r` | `toggle-regex` | `toggle-regex` |
 | `C-S-f` | `search` | `search` |
 | `C-S-d` | `duplicate-line` | `duplicate-line` |
 | `C-S-k` | `delete-line` | `delete-line` |
@@ -152,6 +175,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `compile-project` | Run a project build command |
 | `compile-trusted-extension` | Compile trusted C in process with explicit yes |
 | `copy-region` | Copy selection to clipboard |
+| `count-matches` | Count non-overlapping matches in this document |
 | `customize` | Edit appearance and line numbers |
 | `cut-region` | Copy selection then delete it |
 | `delete-char` | Delete next grapheme |
@@ -223,6 +247,10 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `redo` | Redo last edit |
 | `replace` | Replace one match (find\|replacement) |
 | `replace-all` | Replace all matches (find\|replacement) |
+| `replace-ignore-case` | Ignore case and replace one match |
+| `replace-ignore-case-all` | Ignore case and replace all matches |
+| `replace-regex` | Enable regex and replace one match |
+| `replace-regex-all` | Enable regex and replace all matches |
 | `revert-buffer` | Reload a clean buffer from disk |
 | `run-buffer` | Run the saved file |
 | `run-command` | Start an external program |
@@ -230,7 +258,10 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `save-as` | Save under a new path |
 | `save-buffer` | Save buffer (optional path) |
 | `save-settings` | Save preferences to TOML |
-| `search` | Search literal UTF-8 text |
+| `search` | Search using current regex and case settings |
+| `search-ignore-case` | Ignore case and search |
+| `search-literal` | Disable regex and search |
+| `search-regex` | Enable regex and search |
 | `select-all` | Select the entire document |
 | `select-buffer` | Visit buffer by number |
 | `select-line` | Select the current line |
@@ -243,9 +274,11 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `switch-buffer` | Cycle buffers |
 | `syntax-node-at` | Show syntax node at point |
 | `theme` | Toggle or set dark/light |
+| `toggle-case-fold` | Toggle case-insensitive matching |
 | `toggle-comment` | Toggle line comments on current or selected lines |
 | `toggle-fullscreen` | Toggle fullscreen |
 | `toggle-keymap` | Switch between Emacs and desktop shortcuts |
+| `toggle-regex` | Toggle regular expressions for search and replacement |
 | `undo` | Undo last edit |
 | `upcase-region` | Uppercase selected text |
 | `zoom-in` | Increase font size |
@@ -254,7 +287,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 
 ## M-x aliases
 
-These names invoke the listed Parse commands. In particular, isearch-forward uses a submitted literal search and yank uses the system clipboard. Parse does not implement the full GNU Emacs command set or an Emacs Lisp runtime.
+These names invoke the listed Parse commands. In particular, isearch-forward uses a submitted search and yank uses the system clipboard. Parse does not implement the full GNU Emacs command set or an Emacs Lisp runtime.
 
 | Alias | Parse command |
 |---|---|

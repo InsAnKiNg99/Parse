@@ -1,6 +1,7 @@
 #ifndef PARSE_BUFFER_H
 #define PARSE_BUFFER_H
 #include "parse/foundation.h"
+enum { PARSE_HISTORY_LIMIT = 16 * 1024 * 1024 };
 typedef struct ParseBuffer ParseBuffer;
 /* Caller-owned tracking positions. Release even after closing or replacing the buffer. */
 typedef struct ParseMarker ParseMarker;

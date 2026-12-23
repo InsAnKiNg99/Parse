@@ -218,101 +218,6 @@ static ParseStatus change_case(ParseEditor *e, const char *arg) {
     parse_string_destroy(&dst);
     return r;
 }
-static ParseStatus find_more(ParseEditor *e, const char *arg) {
-    if (arg && *arg) {
-        ParseStatus r = parse_string_set(&e->query, arg, strlen(arg));
-        if (r)
-            return r;
-    }
-    if (!e->query.len)
-        return PARSE_INVALID;
-    if (!is(e, "find-previous"))
-        return parse_editor_command(e, "search", e->query.data);
-    ParseView *v = parse_editor_view(e);
-    ParseBuffer *b = v->buffer;
-    size_t limit = v->selecting && v->mark < v->cursor ? v->mark : v->cursor, last = SIZE_MAX,
-           prior = SIZE_MAX;
-    for (size_t from = 0;;) {
-        size_t p = parse_buffer_find(b, from, e->query.data, e->query.len);
-        if (p == SIZE_MAX)
-            break;
-        if (p + e->query.len <= limit)
-            prior = p;
-        last = p;
-        from = p + 1;
-    }
-    if (prior == SIZE_MAX)
-        prior = last;
-    if (prior == SIZE_MAX)
-        return PARSE_NOTFOUND;
-    v->mark = parse_buffer_snap(b, prior, false);
-    v->cursor = parse_buffer_snap(b, prior + e->query.len, true);
-    v->selecting = true;
-    return PARSE_OK;
-}
-static ParseStatus replace_text(ParseEditor *e, const char *arg) {
-    const char *sep = arg ? strchr(arg, '|') : NULL;
-    if (!sep || sep == arg)
-        return PARSE_INVALID;
-    return parse_replace_matches(e, arg, (size_t)(sep - arg), sep + 1, is(e, "replace-all"));
-}
-ParseStatus parse_replace_matches(ParseEditor *e, const char *arg, size_t len, const char *with,
-                                  bool all) {
-    if (!arg || !len || !with || !parse_utf8_valid(arg, len))
-        return PARSE_INVALID;
-    size_t replacement = strlen(with);
-    ParseView *v = parse_editor_view(e);
-    ParseBuffer *b = v->buffer;
-    size_t start = all ? 0 : (v->selecting && v->mark < v->cursor ? v->mark : v->cursor);
-    ParseString src = {0}, result = {0};
-    ParseStatus r = parse_buffer_copy(b, 0, parse_buffer_size(b), &src);
-    size_t first = SIZE_MAX, end = 0, count = 0;
-    for (size_t from = start; !r;) {
-        size_t p = parse_buffer_find(b, from, arg, len);
-        if (!all && p == SIZE_MAX && start) {
-            start = from = 0;
-            continue;
-        }
-        if (p == SIZE_MAX)
-            break;
-        /* Walk forward once even for thousands of matches on a Unicode line. */
-        size_t a = from;
-        while (a < p) {
-            size_t following = parse_buffer_next(b, a);
-            if (following > p)
-                break;
-            a = following;
-        }
-        size_t z = a;
-        while (z < p + len)
-            z = parse_buffer_next(b, z);
-        if (!count)
-            first = end = a;
-        r = parse_string_append(&result, src.data + end, a - end);
-        if (!r)
-            r = parse_string_append(&result, with, replacement);
-        count++;
-        from = end = z;
-        if (!all)
-            break;
-    }
-    if (!r && !count)
-        r = PARSE_NOTFOUND;
-    if (!r)
-        r = parse_string_set(&e->query, arg, len);
-    if (!r)
-        r = parse_editor_replace(e, first, end - first, result.data, result.len);
-    if (!r) {
-        v->cursor = parse_buffer_snap(b, first + result.len, true);
-        v->selecting = false;
-        char message[64];
-        snprintf(message, sizeof message, "Replaced %zu match%s", count, count == 1 ? "" : "es");
-        parse_editor_message(e, message);
-    }
-    parse_string_destroy(&src);
-    parse_string_destroy(&result);
-    return r;
-}
 static ParseStatus buffers(ParseEditor *e, const char *arg) {
     if (is(e, "select-buffer")) {
         size_t n;
@@ -445,10 +350,6 @@ static const ParseCommand commands[] = {
     {"outdent", "Remove one indent level", line_edit},
     {"upcase-region", "Uppercase selected text", change_case},
     {"downcase-region", "Lowercase selected text", change_case},
-    {"find-next", "Repeat the last search forward", find_more},
-    {"find-previous", "Repeat the last search backward", find_more},
-    {"replace", "Replace one match (find|replacement)", replace_text},
-    {"replace-all", "Replace all matches (find|replacement)", replace_text},
     {"previous-buffer", "Switch to previous buffer", buffers},
     {"select-buffer", "Visit buffer by number", buffers}};
 ParseStatus parse_editing_register(ParseEditor *e) {

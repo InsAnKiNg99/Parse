@@ -2,7 +2,6 @@
 #include "parse/platform.h"
 #include "utf8proc.h"
 #include <string.h>
-enum { HISTORY_LIMIT = 16 * 1024 * 1024 };
 typedef struct {
     size_t at;
     ParseString old, new;
@@ -333,7 +332,7 @@ ParseStatus parse_buffer_replace(ParseBuffer *b, size_t at, size_t len, const ch
     if (r)
         return r;
     size_t bytes;
-    bool retain = parse_add_size(len, n, &bytes) && bytes <= HISTORY_LIMIT;
+    bool retain = parse_add_size(len, n, &bytes) && bytes <= PARSE_HISTORY_LIMIT;
     Edit e = {.at = at, .before = b->state, .after = b->next_state + 1};
     if (retain) {
         r = parse_buffer_copy(b, at, len, &e.old);
@@ -363,7 +362,7 @@ ParseStatus parse_buffer_replace(ParseBuffer *b, size_t at, size_t len, const ch
             edit_free(z);
         }
         while (b->history_len &&
-               (b->history_bytes > HISTORY_LIMIT - bytes || b->history_len >= 65536)) {
+               (b->history_bytes > PARSE_HISTORY_LIMIT - bytes || b->history_len >= 65536)) {
             Edit *z = b->history;
             b->history_bytes -= z->old.len + z->new.len;
             edit_free(z);
@@ -387,7 +386,7 @@ ParseStatus parse_buffer_type(ParseBuffer *b, size_t at, const char *text, size_
         return PARSE_INVALID;
     bool simple = n <= 4096 && !memchr(text, '\n', n) && !memchr(text, '\r', n);
     if (simple && join && b->typing && b->state != b->saved && b->history_pos &&
-        b->history_pos == b->history_len && b->history_bytes <= HISTORY_LIMIT - n) {
+        b->history_pos == b->history_len && b->history_bytes <= PARSE_HISTORY_LIMIT - n) {
         Edit *last_edit = &b->history[b->history_pos - 1];
         if (!last_edit->old.len && last_edit->at + last_edit->new.len == at &&
             last_edit->new.len <= 4096 - n) {

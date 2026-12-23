@@ -39,6 +39,8 @@ typedef struct {
     SDL_Window *window;
     SDL_Renderer *renderer;
     Prompt prompt;
+    int history_index;
+    ParseString draft;
     ParseJob job;
     bool package_job, showing_source;
     ParseBuffer *packages;
@@ -580,6 +582,14 @@ static const char *shortcut(Gui *g, const char *cmd) {
     }
     return best;
 }
+static bool search_action(const char *cmd) {
+    return !strcmp(cmd, "search") || !strcmp(cmd, "find-next") || !strcmp(cmd, "find-previous") ||
+           !strcmp(cmd, "replace") || !strcmp(cmd, "replace-all") || !strcmp(cmd, "count-matches");
+}
+static bool pattern_prompt(Gui *g) {
+    return g->prompt == PROMPT_SEARCH ||
+           (g->prompt == PROMPT_ARGUMENT && search_action(g->argument_command));
+}
 static void draw(Gui *g) {
     font_refresh(g);
     int w, h;
@@ -597,6 +607,15 @@ static void draw(Gui *g) {
     fill(g, (SDL_FRect){0, fh - mini, fw, mini}, 1);
     if (g->prompt != PROMPT_NONE) {
         const char *p = g->prompt == PROMPT_ARGUMENT ? g->argument_label : prompt_name(g->prompt);
+        char mode[128];
+        if (pattern_prompt(g)) {
+            const char *action = g->prompt == PROMPT_SEARCH ? "Find" : g->argument_command;
+            snprintf(mode, sizeof mode, "%s [Alt+R %s, Alt+C %s]: ", action,
+                     g->e->search.regex ? "regex" : "literal",
+                     g->e->search.ignore_case ? "ignore case" : "match case");
+            p = mode;
+        } else if (g->prompt == PROMPT_REPLACEMENT && g->e->search.regex)
+            p = "Replace with ($1 for capture, blank deletes): ";
         label(g, 4, fh - mini, p, 4);
         float x = 4 + width(g, p, strlen(p));
         label(g, x, fh - mini, g->input.data, 2);
@@ -646,6 +665,8 @@ static void draw(Gui *g) {
 }
 static void begin_prompt(Gui *g, Prompt p) {
     g->prompt = p;
+    g->history_index = -1;
+    parse_string_destroy(&g->draft);
     g->page_start = 0;
     g->candidate = 0;
     parse_string_destroy(&g->input);
@@ -659,6 +680,14 @@ static void report(Gui *g, ParseStatus r, const char *ok) {
     g->redraw = true;
     g->follow = true;
 }
+static void search_report(Gui *g, ParseStatus status) {
+    if (status == PARSE_NOTFOUND)
+        report(g, PARSE_OK, "No matches");
+    else if ((status == PARSE_INVALID || status == PARSE_UNSUPPORTED) && g->e->message.len)
+        report(g, PARSE_OK, NULL);
+    else
+        report(g, status, NULL);
+}
 static ParseStatus refresh_settings(Gui *g, size_t line) {
     ParseEditor *e = g->e;
     char text[640];
@@ -666,14 +695,17 @@ static ParseStatus refresh_settings(Gui *g, size_t line) {
                      "Parse settings\n\n"
                      "  Line numbers       < %s >\n"
                      "  Font size          < %d >\n"
-                     "  Theme              < %s >\n\n"
+                     "  Theme              < %s >\n"
+                     "  Regex search       < %s >\n"
+                     "  Ignore case        < %s >\n\n"
                      "Up/Down selects a row. Left/Right or Enter changes it.\n"
                      "M-x set-variable color-accent #58a6ff\n"
                      "%s\n",
                      e->numbers == PARSE_NUMBERS_OFF        ? "off"
                      : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
                                                             : "absolute",
-                     e->font_size, e->light ? "light" : "dark",
+                     e->font_size, e->light ? "light" : "dark", e->search.regex ? "on" : "off",
+                     e->search.ignore_case ? "on" : "off",
                      e->portable_settings.data ? "M-x save-settings saves beside Parse."
                                                : "M-x save-settings PATH writes your changes.");
     if (n < 0 || (size_t)n >= sizeof text)
@@ -700,10 +732,10 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
     if (!g->settings || v->buffer != g->settings)
         return false;
     size_t line = parse_buffer_line_at(v->buffer, v->cursor);
-    if (line < 2 || line > 4)
+    if (line < 2 || line > 6)
         line = 2;
     if (keycode == SDLK_UP || keycode == SDLK_DOWN) {
-        line = 2 + (line - 2 + (keycode == SDLK_UP ? 2 : 1)) % 3;
+        line = 2 + (line - 2 + (keycode == SDLK_UP ? 4 : 1)) % 5;
         v->cursor = v->mark = parse_buffer_line_start(v->buffer, line);
         v->selecting = false;
         report(g, PARSE_OK, NULL);
@@ -717,19 +749,26 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
     ParseLineNumbers old_numbers = e->numbers;
     int old_font = e->font_size;
     bool old_theme = e->light;
+    bool old_regex = e->search.regex, old_case = e->search.ignore_case;
     if (line == 2)
         e->numbers = (ParseLineNumbers)(((int)e->numbers + step + 3) % 3);
     else if (line == 3) {
         int size = e->font_size + step;
         if (size >= 8 && size <= 48)
             e->font_size = size;
-    } else
+    } else if (line == 4)
         e->light = !e->light;
+    else if (line == 5)
+        e->search.regex = !e->search.regex;
+    else
+        e->search.ignore_case = !e->search.ignore_case;
     ParseStatus status = refresh_settings(g, line);
     if (status) {
         e->numbers = old_numbers;
         e->font_size = old_font;
         e->light = old_theme;
+        e->search.regex = old_regex;
+        e->search.ignore_case = old_case;
     }
     report(g, status, "Changed for this session. M-x save-settings to keep changes");
     return true;
@@ -857,6 +896,8 @@ static void clipboard(Gui *g, const char *cmd) {
     report(g, r, cut ? "Cut" : "Copied");
 }
 static const char *argument_prompt(Gui *g, const char *cmd) {
+    if (!strcmp(cmd, "count-matches"))
+        return "Count matches: ";
     if (!strcmp(cmd, "goto-line"))
         return "Go to line: ";
     if (!strcmp(cmd, "select-buffer"))
@@ -877,7 +918,7 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     g->redraw = true;
     g->follow = true;
-    cmd = canonical(g, cmd);
+    cmd = parse_search_mode(g->e, canonical(g, cmd));
     const char *prompt = argument_prompt(g, cmd);
     if (prompt && (!arg || !*arg)) {
         g->argument_label = prompt;
@@ -1295,10 +1336,8 @@ static void run(Gui *g, const char *cmd, const char *arg) {
 #endif
     bool quitting = !strcmp(cmd, "quit");
     ParseStatus r = parse_editor_command(g->e, cmd, arg);
-    if (r == PARSE_NOTFOUND &&
-        (!strcmp(cmd, "search") || !strcmp(cmd, "find-next") || !strcmp(cmd, "find-previous") ||
-         !strcmp(cmd, "replace") || !strcmp(cmd, "replace-all")))
-        report(g, PARSE_OK, "No matches");
+    if (search_action(cmd))
+        search_report(g, r);
     else if (r == PARSE_CONFLICT && quitting)
         begin_prompt(g, PROMPT_QUIT);
     else if (r == PARSE_CONFLICT && !strcmp(cmd, "save-buffer"))
@@ -1311,6 +1350,7 @@ static void run(Gui *g, const char *cmd, const char *arg) {
 }
 static void submit(Gui *g) {
     Prompt p = g->prompt;
+    parse_string_destroy(&g->draft);
     ParseString s = g->input;
     g->input = (ParseString){0};
     g->prompt = PROMPT_NONE;
@@ -1342,7 +1382,8 @@ static void submit(Gui *g) {
             run(g, "save-buffer", arg);
         break;
     case PROMPT_SEARCH:
-        run(g, "search", arg);
+        if (*arg || g->e->query.len)
+            run(g, *arg ? "search" : "find-next", arg);
         break;
     case PROMPT_EVAL:
         run(g, "eval-expression", arg);
@@ -1370,7 +1411,7 @@ static void submit(Gui *g) {
             parse_replace_matches(g->e, g->replacement.data, g->replacement.len, arg,
                                   !strcmp(g->argument_command, "replace-all"));
         parse_string_destroy(&g->replacement);
-        report(g, status, NULL);
+        search_report(g, status);
         break;
     }
     case PROMPT_QUIT:
@@ -1381,6 +1422,27 @@ static void submit(Gui *g) {
         break;
     }
     parse_string_destroy(&s);
+}
+static void history_move(Gui *g, int step) {
+    int index = g->history_index + step;
+    if (index < -1 || index >= PARSE_QUERY_HISTORY)
+        return;
+    ParseString *q = index < 0    ? &g->draft
+                     : index == 0 ? &g->e->query
+                                  : &g->e->search.previous[index - 1];
+    if (index >= 0 && !q->len)
+        return;
+    ParseString copy = {0};
+    if (parse_string_set(&copy, q->data, q->len))
+        return;
+    if (g->history_index < 0) {
+        parse_string_destroy(&g->draft);
+        g->draft = g->input;
+    } else
+        parse_string_destroy(&g->input);
+    g->input = copy;
+    g->history_index = index;
+    g->redraw = true;
 }
 static void key(Gui *g, const SDL_KeyboardEvent *k) {
     g->suppress[0] = 0;
@@ -1404,11 +1466,23 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         }
         parse_string_destroy(&g->replacement);
         g->prompt = PROMPT_NONE;
+        parse_string_destroy(&g->draft);
         parse_string_destroy(&g->input);
         run(g, "cancel", NULL);
         return;
     }
     if (g->prompt != PROMPT_NONE) {
+        if (pattern_prompt(g)) {
+            if (alt && !ctrl && !shift && (c == SDLK_C || c == SDLK_R)) {
+                if (!k->repeat)
+                    run(g, c == SDLK_C ? "toggle-case-fold" : "toggle-regex", NULL);
+                return;
+            }
+            if (!alt && !ctrl && (c == SDLK_UP || c == SDLK_DOWN)) {
+                history_move(g, c == SDLK_UP ? 1 : -1);
+                return;
+            }
+        }
         if (c == SDLK_RETURN || c == SDLK_KP_ENTER) {
             submit(g);
             return;
@@ -1776,6 +1850,31 @@ static bool check_shortcuts(void) {
     EXPECT(v->cursor == 11);
     test_press(g, SDLK_F3, SDL_KMOD_SHIFT);
     EXPECT(v->cursor == 3);
+    test_press(g, SDLK_F, SDL_KMOD_CTRL);
+    test_press(g, SDLK_R, SDL_KMOD_ALT);
+    test_press(g, SDLK_C, SDL_KMOD_ALT);
+    test_submit(g, "O.e");
+    EXPECT(e.search.ignore_case && e.search.regex && v->cursor == 11);
+    test_press(g, SDLK_H, SDL_KMOD_CTRL | SDL_KMOD_SHIFT);
+    test_press(g, SDLK_UP, 0);
+    EXPECT(g->input.data && !strcmp(g->input.data, "O.e"));
+    test_press(g, SDLK_UP, 0);
+    EXPECT(!strcmp(g->input.data, "one"));
+    test_press(g, SDLK_DOWN, 0);
+    test_press(g, SDLK_RETURN, 0);
+    EXPECT(g->prompt == PROMPT_REPLACEMENT);
+    test_submit(g, "[$0]");
+    EXPECT(parse_buffer_size(v->buffer) == 15);
+    test_press(g, SDLK_Z, SDL_KMOD_CTRL);
+    EXPECT(parse_buffer_size(v->buffer) == 11);
+    test_press(g, SDLK_X, SDL_KMOD_ALT);
+    test_submit(g, "search-regex");
+    EXPECT(g->prompt == PROMPT_SEARCH);
+    test_submit(g, "[");
+    EXPECT(strstr(e.message.data, "Pattern"));
+    test_press(g, SDLK_R, SDL_KMOD_ALT);
+    test_press(g, SDLK_C, SDL_KMOD_ALT);
+    EXPECT(!e.search.regex && !e.search.ignore_case);
     test_press(g, SDLK_F1, 0);
     EXPECT(g->help && parse_buffer_find(g->help, 0, "zoom-in", 7) != SIZE_MAX);
     test_press(g, SDLK_ESCAPE, 0);
@@ -2087,6 +2186,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     SDL_StopTextInput(g.window);
     parse_string_destroy(&g.input);
     parse_string_destroy(&g.preedit);
+    parse_string_destroy(&g.draft);
     parse_string_destroy(&g.replacement);
 #ifdef PARSE_HAVE_TTF
     text_close(&g.text);

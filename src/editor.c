@@ -23,6 +23,16 @@ const char *const parse_color_names[PARSE_COLOR_COUNT] = {
 ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *s) {
     if (!name || !s)
         return PARSE_INVALID;
+    if (!strcmp(name, "search-regex") || !strcmp(name, "case-fold-search")) {
+        if (strcmp(s, "on") && strcmp(s, "off"))
+            return PARSE_INVALID;
+        bool enabled = !strcmp(s, "on");
+        if (!strcmp(name, "search-regex"))
+            e->search.regex = enabled;
+        else
+            e->search.ignore_case = enabled;
+        return PARSE_OK;
+    }
     if (!strcmp(name, "keymap")) {
         if (strcmp(s, "desktop") && strcmp(s, "emacs"))
             return PARSE_INVALID;
@@ -71,7 +81,11 @@ ParseStatus parse_editor_get_option(const ParseEditor *e, const char *name, Pars
         return PARSE_INVALID;
     char value[32];
     const char *s = NULL;
-    if (!strcmp(name, "keymap"))
+    if (!strcmp(name, "search-regex"))
+        s = e->search.regex ? "on" : "off";
+    else if (!strcmp(name, "case-fold-search"))
+        s = e->search.ignore_case ? "on" : "off";
+    else if (!strcmp(name, "keymap"))
         s = e->desktop ? "desktop" : "emacs";
     else if (!strcmp(name, "mode"))
         s = parse_buffer_mode(e->views[e->active].buffer);
@@ -493,25 +507,6 @@ static ParseStatus cmd_quit(ParseEditor *e, const char *a) {
     e->quit_requested = true;
     return PARSE_OK;
 }
-static ParseStatus cmd_find(ParseEditor *e, const char *s) {
-    if (!s || !*s)
-        return PARSE_INVALID;
-    ParseView *v = parse_editor_view(e);
-    if (s != e->query.data) {
-        ParseStatus r = parse_string_set(&e->query, s, strlen(s));
-        if (r)
-            return r;
-    }
-    size_t p = parse_buffer_find(v->buffer, v->cursor, s, strlen(s));
-    if (p == SIZE_MAX)
-        p = parse_buffer_find(v->buffer, 0, s, strlen(s));
-    if (p == SIZE_MAX)
-        return PARSE_NOTFOUND;
-    v->mark = parse_buffer_snap(v->buffer, p, false);
-    v->cursor = parse_buffer_snap(v->buffer, p + strlen(s), true);
-    v->selecting = true;
-    return PARSE_OK;
-}
 static ParseStatus cmd_numbers(ParseEditor *e, const char *a) {
     if (a && *a)
         return option_numbers(e, a);
@@ -601,7 +596,6 @@ static const ParseCommand builtins[] = {
     {"delete-other-windows", "Keep selected pane", cmd_one},
     {"undo", "Undo last edit", cmd_undo},
     {"redo", "Redo last edit", cmd_redo},
-    {"search", "Search literal UTF-8 text", cmd_find},
     {"line-numbers", "Cycle or set off/absolute/relative", cmd_numbers},
     {"mode", "Show or set the current buffer mode, or use auto to follow its path", cmd_mode},
     {"theme", "Toggle or set dark/light", cmd_theme},
@@ -737,6 +731,8 @@ ParseStatus parse_editor_init(ParseEditor *e) {
         r = parse_editor_register(e, &builtins[i]);
     if (!r)
         r = parse_editing_register(e);
+    if (!r)
+        r = parse_search_register(e);
     static const char *const keys[][3] = {{"C-x C-f", "find-file"},
                                           {"C-x `", "next-error"},
                                           {"M-g n", "next-error"},
@@ -813,6 +809,8 @@ ParseStatus parse_editor_init(ParseEditor *e) {
                                           {"C-S-a", "select-all"},
                                           {"C-S-p", "execute-command"},
                                           {"C-S-h", "replace-all"},
+                                          {"M-c", "toggle-case-fold"},
+                                          {"M-r", "toggle-regex"},
                                           {"C-S-f", "search"},
                                           {"C-S-d", "duplicate-line"},
                                           {"C-S-k", "delete-line"},
@@ -874,6 +872,8 @@ void parse_editor_destroy(ParseEditor *e) {
     parse_vector_destroy(&e->commands);
     parse_vector_destroy(&e->bindings);
     parse_string_destroy(&e->query);
+    for (size_t i = 0; i < PARSE_QUERY_HISTORY - 1; i++)
+        parse_string_destroy(&e->search.previous[i]);
     parse_string_destroy(&e->message);
     parse_string_destroy(&e->pending_keys);
     parse_string_destroy(&e->portable_settings);

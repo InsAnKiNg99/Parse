@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Add Unicode-aware case-insensitive search and PCRE2 regular expressions to Find, Replace and Replace All. Use Alt+C and Alt+R independently.
+- Recall 16 recent patterns with Up and Down. Count matches, navigate in both directions and expand numbered or named groups.
+- Keep search options in Customize, TOML and Scheme. Preserve detailed regex errors in the prompt area.
+- Handle empty matches, CRLF and exact replacement inside a grapheme. Refuse replacements beyond the undo budget before changing text.
+- Exercise GUI shortcuts and verify capture replacement on Unicode files in both extracted distributions.
+
 ## 0.2.0
 
 - Switch between the default Emacs bindings and desktop shortcuts with F12. Save the keymap in TOML.

@@ -31,6 +31,14 @@ with tempfile.TemporaryDirectory(prefix="Parse CLI ") as tmp:
     assert path.read_bytes() == bom + ("# café\r\n" + initial).encode()
     assert run(app, path, "(execute-command 'mode 'scheme) (get-option 'mode)") == '"scheme"'
 
+    path.write_bytes(bom + "Écho-12\r\nécho-7".encode())
+    run(app, path, r"""
+        (set-option! 'case-fold-search 'on)
+        (execute-command 'replace-regex-all "(écho)-([0-9]+)|$2:$1")
+        (execute-command 'save-buffer)
+    """)
+    assert path.read_bytes() == bom + "12:Écho\r\n7:écho".encode()
+
     # Never execute a valid prefix of an invalid startup file.
     init = Path(tmp) / "bad-init.scm"
     for suffix in (b"\x00", b"\xff"):

@@ -16,6 +16,16 @@ typedef struct {
 enum { PARSE_COLOR_COUNT = 8 };
 extern const char *const parse_color_names[PARSE_COLOR_COUNT];
 typedef struct ParseEditor ParseEditor;
+enum { PARSE_QUERY_HISTORY = 16 };
+typedef struct {
+    bool regex, ignore_case;
+    ParseString previous[PARSE_QUERY_HISTORY - 1];
+    /* Remember the exact match separately from the grapheme-safe UI selection. */
+    uint64_t buffer_id, revision;
+    size_t start, end, cursor, mark, origin;
+    bool retry;
+    bool last_regex, last_ignore_case;
+} ParseSearch;
 typedef ParseStatus (*ParseCommandFn)(ParseEditor *, const char *);
 typedef struct {
     const char *name, *doc;
@@ -36,6 +46,7 @@ struct ParseEditor {
     uint32_t colors[PARSE_COLOR_COUNT];
     bool light, quit_requested, desktop;
     ParseString query;
+    ParseSearch search;
     ParseString message, pending_keys, portable_settings, after_save;
     bool running_after_save;
     void *scheme;
@@ -43,6 +54,8 @@ struct ParseEditor {
     void *native_runtime;
     const char *active_command;
 };
+ParseStatus parse_search_register(ParseEditor *e);
+const char *parse_search_mode(ParseEditor *e, const char *command);
 ParseStatus parse_replace_matches(ParseEditor *e, const char *find, size_t len, const char *with,
                                   bool all);
 ParseStatus parse_editing_register(ParseEditor *e);

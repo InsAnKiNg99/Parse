@@ -6,13 +6,14 @@
 
 <p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
 
-**Parse 0.2.0** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+**Parse 0.3.0** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
 
 ## Features
 
 - UTF-8 gap buffer, incremental line-offset index, grapheme-aware movement, selection, undo/redo, UTF-8 file I/O with BOM and CRLF handling.
+- Literal and PCRE2 regex search, Unicode case matching, capture-based replacement, match counts and search history.
 - Multiple buffers and split panes sharing document text.
 - SDL3 accelerated and software rendering with a reusable glyph atlas, cached text layouts and system font fallback through SDL3_ttf.
 - Emacs-inspired prefix key sequences, command palette, help prompts, and runtime settings.
@@ -26,10 +27,10 @@
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.2.0)
+## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
-- **Linux x86-64** — Install the Debian 13 dependencies below, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
+- **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
 - Verify your archive against the release's `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. These binaries are unsigned. The separate Windows runtime source archive is for developers.
 
 Press Alt+X and enter `customize`. Use `save-settings` to persist preferences in `bin/parse.toml`. External compilers and script interpreters are separate.
@@ -51,19 +52,19 @@ Make sure `~/.local/bin` is on your desktop session's PATH. The launcher uses th
 
 Open [GitHub Actions](https://github.com/InsAnKiNg99/Parse/actions), select a successful build and download its platform artifact. Use a signed-in GitHub account. The Windows portable artifact wraps the verified ZIP in an Actions download. The Windows UCRT64 development archive and Linux archive use system libraries. They include the editor, package helper, headers, examples, documentation and license notices.
 
-- Windows x86-64 users can extract `parse-windows-ucrt64` and run `./bin/parse.exe --portable` in an MSYS2 UCRT64 shell after installing the runtime packages with `pacman -S --needed mingw-w64-ucrt-x86_64-{sdl3,sdl3-ttf,libsodium,libarchive,curl}`.
+- Windows x86-64 users can extract `parse-windows-ucrt64` and run `./bin/parse.exe --portable` in an MSYS2 UCRT64 shell after installing the runtime packages with `pacman -S --needed mingw-w64-ucrt-x86_64-{sdl3,sdl3-ttf,pcre2,libsodium,libarchive,curl}`.
 - Debian 13 x86-64 users can unzip the Linux artifact, extract its tar.gz file with `tar xzf parse-linux-x86_64.tar.gz` in a fresh directory and run `./bin/parse --portable`. The Debian dependencies in the build instructions include the required runtime libraries.
 
 ## Build
 
-Requires a C17 compiler, CMake 3.20+, Ninja and SDL3 3.2+ for the GUI. SDL3_ttf 3.2+ is strongly recommended for international glyph rendering. s7, utf8proc, Tree-sitter's C runtime and C grammar, and tomlc17 are vendored with their own licenses.
+Requires a C17 compiler, CMake 3.20+, Ninja, PCRE2 10.42+ (8-bit library with Unicode support) and SDL3 3.2+ for the GUI. SDL3_ttf 3.2+ is strongly recommended for international glyph rendering. s7, utf8proc, Tree-sitter's C runtime and C grammar, and tomlc17 are vendored with their own licenses.
 
 ### Linux (Debian 13 or a distribution providing SDL3)
 
 Install your distribution's C compiler, CMake, Ninja and SDL3/SDL3_ttf development packages. For example on Debian 13:
 
 ```sh
-sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev libsodium-dev libarchive-dev libcurl4-openssl-dev python3 openssl
+sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev libpcre2-dev libsodium-dev libarchive-dev libcurl4-openssl-dev python3 openssl
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
@@ -77,7 +78,7 @@ If installed under a custom prefix, configure with `-DCMAKE_PREFIX_PATH=/path/to
 Open the MSYS2 UCRT64 shell and install the dependencies used by [CI](.github/workflows/ci.yml).
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,sdl3,sdl3-ttf,libsodium,libarchive,curl,python,openssl}
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,sdl3,sdl3-ttf,pcre2,libsodium,libarchive,curl,python,openssl}
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
@@ -140,6 +141,7 @@ Press **F12** to switch between Emacs (default) and desktop shortcuts. Press **F
 | Cut, copy, paste | Ctrl+W, Alt+W, Ctrl+Y | Ctrl+X, Ctrl+C, Ctrl+V |
 | Undo, redo | Ctrl+Z, Ctrl+Shift+Z | Ctrl+Z, Ctrl+Y |
 | Find, replace | Ctrl+S, Alt+% | Ctrl+F, Ctrl+H |
+| Toggle regex, toggle ignore case | Alt+R, Alt+C | Same |
 | Replace all | Ctrl+Shift+H | Same |
 | Find next, previous | F3, Shift+F3 | Same |
 | Go to line | Alt+G then G | Ctrl+G |
@@ -150,6 +152,12 @@ Press **F12** to switch between Emacs (default) and desktop shortcuts. Press **F
 **Ctrl+mouse wheel** also zooms. Hold Shift while navigating to extend a selection, drag to select, double-click a word or triple-click a line.
 
 Open **Alt+X** and use the arrows or Page Up and Page Down to browse, Tab to complete and Enter to run. Try `list-commands`, `goto-line 42`, `replace-all` or `set-variable font-size 18`. See the [full shortcut and M-x guide](docs/shortcuts.md) for editing, split panes, file management, tools and extensions.
+
+### Find and replace
+
+Press **Ctrl+Shift+H** to replace across the document. The prompt shows the current mode. Press **Alt+R** to enable regular expressions and **Alt+C** to ignore case. Enter `(item)-(\d+)`, press Enter, type `$2:$1` and press Enter again. This turns `ITEM-42` into `42:ITEM`. **Ctrl+Z** undoes all replacements together.
+
+Try `M-x count-matches` before a large edit. Up and Down recall recent searches. Both switches start off and apply across buffers. Use `M-x customize` and `M-x save-settings` to persist them. The [search guide](docs/shortcuts.md#search-and-replacement) covers named captures, deletion, configuration and limits.
 
 ## Saving and recovering edits
 
@@ -217,7 +225,7 @@ Original Parse code: MIT. Vendored dependencies retain their original licenses; 
 Extract the Windows development artifact. Open an MSYS2 UCRT64 shell in the extracted folder and run the commands below. The helper uses the DLLs installed on your machine and creates a new directory. Leave out `--with-packages` for an editor-only copy.
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-{binutils,python,sdl3,sdl3-ttf,libsodium,libarchive,curl}
+pacman -S --needed mingw-w64-ucrt-x86_64-{binutils,python,sdl3,sdl3-ttf,pcre2,libsodium,libarchive,curl}
 python share/parse/tools/portable_windows.py . ../ParsePortable --runtime "$(cygpath -w /ucrt64/bin)" --with-packages
 ```
 

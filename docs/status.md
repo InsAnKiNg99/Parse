@@ -1,9 +1,9 @@
-# Implementation status — 0.2.0
+# Implementation status — 0.3.0
 
 | Phase | Status |
 |---|---|
 | 2 Foundation | Core utilities and platform file/timing operations tested by Linux and Windows CI. |
-| 3 Editing engine | UTF-8 gap buffer, flat incremental line index, grapheme navigation, grouped typing undo/redo, search, file I/O implemented. Standalone markers, restored positions and external-change checks are available. General transactions and a blocked line index remain future work. |
+| 3 Editing engine | UTF-8 gap buffer, flat incremental line index, grapheme navigation, grouped typing undo/redo, PCRE2 search and replacement with optional case folding, file I/O implemented. Standalone markers, restored positions and external-change checks are available. General transactions and a blocked line index remain future work. |
 | 4 GUI | Switchable Emacs and desktop keys, shortcut help, paged M-x palette, zoom, mouse selections, SDL3 window, split panes, relative/absolute/off line numbers, text/selection, scrolling, status/minibuffer. Software and offscreen OpenGL paths use frame readback tests. The renderer reuses text layouts and an SDL3_ttf glyph atlas. Tests exercise cache eviction, resizing, simulated renderer resets and Unicode hit testing. Desktop automation checks the Windows executable icons, Linux launcher and live window icons on Win32 and X11. Real hardware and interactive IME testing remain outside CI. |
 | 5 Scripting | s7 evaluation, command registration, configuration, option inspection, after-save callback, per-buffer modes and mode-specific key bindings. Keymap prefix matching uses a flat sequence registry rather than trie; minor mode layering, additional hooks and complete inspection remain future development. |
 | 6 Development services | C grammar, incremental parser, syntax highlighting and node selection; asynchronous SDL subprocess capture; TinyCC and dynamic libtcc 0.9.27 trusted extensions. Compiler diagnostic navigation supports GCC, Clang and MSVC formats. Additional Tree-sitter grammars are pending. |

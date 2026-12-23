@@ -19,7 +19,10 @@ int main(void) {
     CHECK(parse_editor_option(&e, "color-string", "#ffffff") == PARSE_OK);
     CHECK(parse_editor_option(&e, "color-string", "#eexxxx") == PARSE_INVALID);
     CHECK(!parse_editor_option(&e, "keymap", "desktop"));
+    CHECK(!parse_editor_option(&e, "search-regex", "on"));
+    CHECK(!parse_editor_option(&e, "case-fold-search", "on"));
     CHECK(parse_config_save(&e, path) == PARSE_OK);
+    e.search.regex = e.search.ignore_case = false;
     e.light = false;
     e.desktop = false;
     e.numbers = PARSE_NUMBERS_OFF;
@@ -27,6 +30,10 @@ int main(void) {
     CHECK(parse_config_load(&e, path) == PARSE_OK && e.light && e.desktop &&
           e.numbers == PARSE_NUMBERS_RELATIVE);
     CHECK(e.colors[0] == 1 && e.colors[4] == 0xabcdf0 && e.colors[7] == 0x1000000);
+    CHECK(e.search.regex && e.search.ignore_case);
+    const char *bad_search = "[editor]\nsearch_regex=false\ncase_fold_search='bad'\n";
+    CHECK(!parse_write_file(path, bad_search, strlen(bad_search)));
+    CHECK(parse_config_load(&e, path) == PARSE_INVALID && e.search.regex && e.search.ignore_case);
     const char *bad_color = "[colors]\nbackground='default'\nstring='#ff'\n";
     CHECK(parse_write_file(path, bad_color, strlen(bad_color)) == PARSE_OK);
     CHECK(parse_config_load(&e, path) == PARSE_INVALID && e.colors[0] == 1);

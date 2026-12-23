@@ -29,6 +29,7 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     ParseLineNumbers numbers = e->numbers;
     int font = e->font_size;
     bool light = e->light, desktop = e->desktop;
+    bool regex = e->search.regex, ignore_case = e->search.ignore_case;
     uint32_t colors[PARSE_COLOR_COUNT];
     memcpy(colors, e->colors, sizeof colors);
     toml_datum_t palette = toml_get(t.toptab, "colors");
@@ -55,6 +56,16 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
         toml_datum_t v = toml_get(editor, "line_numbers");
         if (!r && v.type != TOML_UNKNOWN)
             r = valid_string(v) ? parse_editor_option(e, "line-numbers", v.u.s) : PARSE_INVALID;
+        v = toml_get(editor, "search_regex");
+        if (v.type == TOML_BOOLEAN)
+            e->search.regex = v.u.boolean;
+        else if (v.type != TOML_UNKNOWN)
+            r = PARSE_INVALID;
+        v = toml_get(editor, "case_fold_search");
+        if (v.type == TOML_BOOLEAN)
+            e->search.ignore_case = v.u.boolean;
+        else if (v.type != TOML_UNKNOWN)
+            r = PARSE_INVALID;
     }
     if (!r && appearance.type == TOML_TABLE) {
         toml_datum_t v = toml_get(appearance, "font_size");
@@ -75,6 +86,8 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
         e->numbers = numbers;
         e->font_size = font;
         e->desktop = desktop;
+        e->search.regex = regex;
+        e->search.ignore_case = ignore_case;
         e->light = light;
         memcpy(e->colors, colors, sizeof colors);
     }
@@ -89,12 +102,14 @@ ParseStatus parse_config_save(ParseEditor *e, const char *path) {
         return PARSE_INVALID;
     char s[512];
     int n = snprintf(s, sizeof s,
-                     "[editor]\nkeymap = \"%s\"\nline_numbers = \"%s\"\n[appearance]\nfont_size = "
+                     "[editor]\nkeymap = \"%s\"\nline_numbers = \"%s\"\nsearch_regex = "
+                     "%s\ncase_fold_search = %s\n[appearance]\nfont_size = "
                      "%d\ntheme = \"%s\"\n",
                      e->desktop ? "desktop" : "emacs",
                      e->numbers == PARSE_NUMBERS_OFF        ? "off"
                      : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
                                                             : "absolute",
+                     e->search.regex ? "true" : "false", e->search.ignore_case ? "true" : "false",
                      e->font_size, e->light ? "light" : "dark");
     if (n < 0 || (size_t)n >= sizeof s)
         return PARSE_INVALID;
