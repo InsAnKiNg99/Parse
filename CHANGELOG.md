@@ -6,6 +6,7 @@
 - Measure click positions and support right-to-left shaping for single-script Arabic and Hebrew lines. Mixed-direction text remains limited.
 - Load optional system fallback fonts and support a custom `PARSE_FALLBACK_FONT`. Scale supported emoji to the text row.
 - Reuse SDL3_ttf glyphs and text layouts on accelerated and software renderers. Rebuild the cache after font changes or renderer resets.
+- Cache line textures on the software renderer with a 4 MiB pixel budget. Add an optional redraw benchmark.
 - Test rendered emoji pixels, text cache limits, Unicode click placement and automatic Windows renderer selection.
 
 ## 0.1.1

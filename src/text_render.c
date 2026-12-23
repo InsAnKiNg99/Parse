@@ -45,8 +45,18 @@ void text_open(TextRenderer *t, float size) {
 #endif
 }
 
+static void discard_bitmap(TextRenderer *t, TextRun *run) {
+    if (run->bitmap) {
+        SDL_DestroyTexture(run->bitmap);
+        t->bitmap_bytes -= run->bitmap_bytes;
+        run->bitmap = NULL;
+        run->bitmap_bytes = 0;
+    }
+}
+
 static void discard(TextRenderer *t, TextRun *run) {
     if (run->text) {
+        discard_bitmap(t, run);
         t->bytes -= run->len;
         TTF_DestroyText(run->text);
         *run = (TextRun){0};
@@ -80,6 +90,8 @@ void text_close(TextRenderer *t) {
 void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size) {
     clear_engine(t);
     t->renderer = renderer;
+    const char *driver = SDL_GetRendererName(renderer);
+    t->software = driver && !strcmp(driver, "software");
     if (!t->primary)
         return;
     if (t->emoji_font && TTF_FontIsScalable(t->emoji_font))
@@ -181,7 +193,7 @@ TextRun *text_run(TextRenderer *t, const char *str, size_t len) {
         TTF_DestroyText(text);
         return NULL;
     }
-    *slot = (TextRun){text, len, ++t->clock, w, rtl};
+    *slot = (TextRun){.text = text, .len = len, .age = ++t->clock, .width = w, .rtl = rtl};
     t->bytes += len;
     return slot;
 }
@@ -249,14 +261,56 @@ static SDL_Texture *emoji_texture(TextRenderer *t, const char *s, size_t len, Ui
     return texture;
 }
 
+/* CPU rendering is faster with one blit per line than one quad per glyph.
+   Keep a separate byte budget for reusable 32-bit line textures. */
+static bool software_blit(TextRenderer *t, TextRun *run, SDL_Color color, float x, float y) {
+    if (run->bitmap && SDL_memcmp(&color, &run->bitmap_color, sizeof color))
+        discard_bitmap(t, run);
+    if (!run->bitmap) {
+        if (run->width <= 0 || run->width > 4096)
+            return false;
+        SDL_Surface *surface = TTF_RenderText_Blended(t->primary, run->text->text, run->len, color);
+        if (!surface)
+            return false;
+        size_t bytes = (size_t)surface->w * (size_t)surface->h * 4;
+        if (bytes > SOFTWARE_BYTES) {
+            SDL_DestroySurface(surface);
+            return false;
+        }
+        while (t->bitmap_bytes + bytes > SOFTWARE_BYTES) {
+            TextRun *oldest = NULL;
+            for (size_t i = 0; i < TEXT_SLOTS; i++)
+                if (t->slots[i].bitmap && (!oldest || t->slots[i].bitmap_age < oldest->bitmap_age))
+                    oldest = &t->slots[i];
+            if (!oldest)
+                break;
+            discard_bitmap(t, oldest);
+        }
+        run->bitmap = SDL_CreateTextureFromSurface(t->renderer, surface);
+        SDL_DestroySurface(surface);
+        if (!run->bitmap)
+            return false;
+        run->bitmap_color = color;
+        run->bitmap_bytes = bytes;
+        t->bitmap_bytes += bytes;
+    }
+    run->bitmap_age = run->age;
+    SDL_FRect rect = {x, y, (float)run->bitmap->w, (float)run->bitmap->h};
+    return SDL_RenderTexture(t->renderer, run->bitmap, NULL, &rect);
+}
+
 static bool draw_span(TextRenderer *t, const char *s, size_t len, SDL_Color color, float x,
                       float y) {
     if (!len)
         return true;
     TextRun *run = text_run(t, s, len);
-    if (!run || !TTF_SetTextColor(run->text, color.r, color.g, color.b, color.a) ||
-        !TTF_DrawRendererText(run->text, x, y))
+    if (!run)
         return false;
+    if (!(t->software && !run->rtl && software_blit(t, run, color, x, y))) {
+        if (!TTF_SetTextColor(run->text, color.r, color.g, color.b, color.a) ||
+            !TTF_DrawRendererText(run->text, x, y))
+            return false;
+    }
     t->draws++;
     return true;
 }

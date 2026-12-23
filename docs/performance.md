@@ -41,3 +41,15 @@ The later Windows workflow builds reduced libcurl and libarchive DLLs with the s
 Configure the size preset with `-DPARSE_DISTRIBUTION=ON` to reject missing desktop and package test dependencies. The [pre-release verification run](https://github.com/InsAnKiNg99/Parse/actions/runs/51330405108) used a 19,571,074-byte Windows installation and a 2,963,433-byte Linux installation excluding Linux system libraries. Headless software-renderer idle measurements were 14,364,672 bytes of working set on Windows and 15,282,176 bytes of RSS on Linux. These OS metrics differ.
 
 The desktop test observed a first screenshot after 279 ms on Windows and 121 ms on Linux. This timer includes process creation, Scheme initialization, a test document, SDL startup, a framebuffer readback and BMP output. It is not a cold-start benchmark. The 1 MiB synthetic benchmark averaged 0.013 ms per distant insert on Windows and 0.020 ms on Linux. It excludes rendering and input handling. Refer to the workflow linked on each release for measurements of the exact archives.
+
+## Repeated text redraws
+
+Build the optional benchmark with SDL3_ttf enabled. On Linux, run these commands from the repository root.
+
+```sh
+cmake --build --preset size --target parse_text_bench
+SDL_VIDEODRIVER=dummy build/size/parse_text_bench software
+SDL_VIDEODRIVER=offscreen LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless build/size/parse_text_bench opengl
+```
+
+Each pair compares the old surface-to-texture loop and the current renderer on the same 26 unchanged lines. The benchmark alternates their order and reports the mean of 50 frames after 10 warm-up frames. Compare the median of the five trials for each path. The test includes presentation and excludes document editing, event processing and syntax analysis. The offscreen command uses Mesa software OpenGL. Run the benchmark with a native display to investigate a specific GPU.

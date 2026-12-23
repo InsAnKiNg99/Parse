@@ -122,7 +122,7 @@ Parse shapes and right-aligns single-script Arabic (including Urdu) and Hebrew l
 
 For missing characters, set `PARSE_FALLBACK_FONT` to an absolute font file path before startup. Parse tries that font before system alternatives. On Debian, optional packages `fonts-noto-cjk`, `fonts-noto-core` and `fonts-noto-color-emoji` extend coverage. Windows uses installed Segoe fonts and Microsoft YaHei when available. Emoji coverage and joined sequences depend on the installed font.
 
-The renderer keeps up to 128 text layouts with a combined UTF-8 key budget of 32 KiB, plus 16 emoji textures. SDL3_ttf manages the glyph atlas separately. Font size changes and renderer resets rebuild cached resources. No font files are bundled.
+The renderer keeps up to 128 text layouts with a combined UTF-8 key budget of 32 KiB, plus 16 emoji textures. The software renderer also caches up to 4 MiB of line pixels. SDL3_ttf manages the glyph atlas separately. Font size changes and renderer resets rebuild cached resources. No font files are bundled.
 
 See [performance measurements](docs/performance.md) for the `size` and `release` presets.
 

@@ -2,13 +2,17 @@
 #define PARSE_TEXT_RENDER_H
 #include <SDL3_ttf/SDL_ttf.h>
 
-enum { TEXT_SLOTS = 128, TEXT_BYTES = 32768, TEXT_FONTS = 4 };
+enum { TEXT_SLOTS = 128, TEXT_BYTES = 32768, TEXT_FONTS = 4, SOFTWARE_BYTES = 4 * 1024 * 1024 };
 typedef struct {
     TTF_Text *text;
     size_t len;
     Uint64 age;
     int width;
     bool rtl;
+    SDL_Texture *bitmap;
+    size_t bitmap_bytes;
+    Uint64 bitmap_age;
+    SDL_Color bitmap_color;
 } TextRun;
 
 enum { EMOJI_SLOTS = 16, EMOJI_KEY = 96 };
@@ -18,6 +22,8 @@ typedef struct {
 } Emoji;
 typedef struct {
     SDL_Renderer *renderer;
+    bool software;
+    size_t bitmap_bytes;
     Emoji emoji[EMOJI_SLOTS];
     size_t next_emoji;
     TTF_Font *emoji_font;

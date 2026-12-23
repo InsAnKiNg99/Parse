@@ -36,6 +36,8 @@ int main(void) {
     run = text_run(&t, mixed, strlen(mixed));
     CHECK(run && !run->rtl);
     CHECK(text_draw(&t, mixed, white, 0, 0));
+    if (t.software)
+        CHECK(t.bitmap_bytes && t.bitmap_bytes <= SOFTWARE_BYTES);
     Uint64 hits = t.hits;
     CHECK(text_draw(&t, mixed, (SDL_Color){10, 20, 30, 255}, 0, 0) && t.hits > hits);
     CHECK(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255));
@@ -71,10 +73,12 @@ int main(void) {
     for (int i = 0; i < TEXT_SLOTS * 2; i++) {
         snprintf(key + sizeof key - 6, 6, "%05d", i);
         CHECK(text_run(&t, key, strlen(key)));
-        CHECK(t.bytes <= TEXT_BYTES);
+        if (i < 64)
+            CHECK(text_draw(&t, key, white, 0, 0));
+        CHECK(t.bytes <= TEXT_BYTES && t.bitmap_bytes <= SOFTWARE_BYTES);
     }
     text_reset(&t, renderer, 28);
-    CHECK(t.engine && !t.bytes && !t.emoji[0].texture);
+    CHECK(t.engine && !t.bytes && !t.bitmap_bytes && !t.emoji[0].texture);
     CHECK(TTF_GetFontHeight(t.primary) > height);
     CHECK(text_draw(&t, rtl, white, 0, 0));
     SDL_RenderPresent(renderer);
