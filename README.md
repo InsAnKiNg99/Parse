@@ -1,8 +1,12 @@
-# Parse
+<p align="center">
+  <img src="assets/parse.png" width="128" height="128" alt="Parse logo, a sky blue P with a mint cursor">
+</p>
 
-A keyboard-driven native text editor in C17, programmable through s7 Scheme.
+<h1 align="center">Parse</h1>
 
-**Parse 0.1.0** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+<p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
+
+**Parse 0.1.1** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
 
@@ -22,13 +26,26 @@ A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.0)
+## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.1)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
 - **Linux x86-64** — Install the Debian 13 dependencies below, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
 - Verify your archive against the release's `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. These binaries are unsigned. The separate Windows runtime source archive is for developers.
 
 Press Alt+X and enter `customize`. Use `save-settings` to persist preferences in `bin/parse.toml`. External compilers and script interpreters are separate.
+
+### Linux desktop integration
+
+The Linux archive contains a desktop entry and a 512-pixel icon. Run these commands from the extracted directory for a per-user installation. If you already have another program called `parse` on your PATH, resolve the name conflict first. Keep the extracted files together if you run from the archive instead.
+
+```sh
+install -Dm755 bin/parse "$HOME/.local/bin/parse"
+install -Dm755 bin/parse-pkg "$HOME/.local/bin/parse-pkg"
+install -Dm644 share/applications/io.github.InsAnKiNg99.Parse.desktop "$HOME/.local/share/applications/io.github.InsAnKiNg99.Parse.desktop"
+install -Dm644 share/icons/hicolor/512x512/apps/io.github.InsAnKiNg99.Parse.png "$HOME/.local/share/icons/hicolor/512x512/apps/io.github.InsAnKiNg99.Parse.png"
+```
+
+Make sure `~/.local/bin` is on your desktop session's PATH. The launcher uses the standard Linux icon theme directories. Windows users can pin `bin/parse.exe` to see the same icon in the taskbar. Use `Parse.cmd` to start with portable settings.
 
 ## Development downloads
 

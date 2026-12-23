@@ -5,6 +5,7 @@
 #include "parse/package.h"
 #include "parse/platform.h"
 #include "parse/services.h"
+#include "parse_icon.h"
 #ifdef PARSE_HAVE_SYNTAX
 #include "parse/syntax.h"
 #endif
@@ -1282,6 +1283,7 @@ static void event(Gui *g, SDL_Event *ev) {
     }
 }
 int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
+    SDL_SetAppMetadata("Parse", PARSE_VERSION, "io.github.InsAnKiNg99.Parse");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
@@ -1294,6 +1296,13 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
         SDL_Quit();
         return 1;
     }
+    SDL_IOStream *stream = SDL_IOFromConstMem(parse_icon_bmp, sizeof parse_icon_bmp);
+    SDL_Surface *icon = stream ? SDL_LoadBMP_IO(stream, true) : NULL;
+    bool decoded_icon = icon && icon->w == 64 && icon->h == 64;
+    if (decoded_icon)
+        SDL_SetWindowIcon(g.window, icon);
+    if (icon)
+        SDL_DestroySurface(icon);
     g.renderer = SDL_CreateRenderer(g.window, software ? "software" : NULL);
     if (!g.renderer && !software)
         g.renderer = SDL_CreateRenderer(g.window, "software");
@@ -1331,6 +1340,10 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     draw(&g);
     int exit_code = 0;
     if (smoke) {
+        if (!decoded_icon) {
+            fprintf(stderr, "Cannot decode embedded window icon\n");
+            exit_code = 1;
+        }
         const char *expected = getenv("PARSE_EXPECT_RENDERER");
         const char *actual = SDL_GetRendererName(g.renderer);
         printf("SDL renderer: %s, frame check: %s\n", actual ? actual : "unknown",

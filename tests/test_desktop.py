@@ -7,7 +7,7 @@ import tempfile
 import time
 
 
-def windows_keys(pid):
+def windows_keys(pid, binary):
     import ctypes as c
     from ctypes import wintypes as w
 
@@ -35,6 +35,29 @@ def windows_keys(pid):
     if len(windows) != 1:
         raise RuntimeError(f"Expected one visible Parse window for {pid}, found {windows}")
 
+    # Inspect resources in the extracted executable and query its live window.
+    shell = c.WinDLL("shell32")
+    shell.ExtractIconExW.argtypes = [w.LPCWSTR, c.c_int, c.POINTER(w.HICON),
+                                    c.POINTER(w.HICON), w.UINT]
+    shell.ExtractIconExW.restype = w.UINT
+    large, small = w.HICON(), w.HICON()
+    count = shell.ExtractIconExW(str(binary), 0, c.byref(large), c.byref(small), 1)
+    user.DestroyIcon.argtypes = [w.HICON]
+    try:
+        if count not in (1, 2) or not large.value or not small.value:
+            raise RuntimeError("Missing Windows executable icons")
+    finally:
+        for handle in (large, small):
+            if handle.value:
+                user.DestroyIcon(handle)
+    user.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.UINT,
+                                       c.POINTER(c.c_size_t)]
+    for kind in (0, 1):
+        result = c.c_size_t()
+        if not user.SendMessageTimeoutW(windows[0], 0x007f, kind, 0, 2, 3000, c.byref(result)) or not result.value:
+            raise RuntimeError("Missing WM_GETICON response")
+    print("Verified Windows executable resources and live window icons")
+
     def press(number):
         vk = 0x70 + number - 1
         scan = user.MapVirtualKeyW(vk, 0) << 16
@@ -45,12 +68,24 @@ def windows_keys(pid):
     return press
 
 
-def linux_keys(pid):
+def linux_keys(pid, binary):
     window = subprocess.check_output(
         ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", "^Parse$"],
         timeout=5, text=True).splitlines()
     if len(window) != 1:
         raise RuntimeError(f"Expected one visible Parse window for {pid}, found {window}")
+    app_id = "io.github.InsAnKiNg99.Parse"
+    share = binary.parent.parent / "share"
+    desktop = share / "applications" / (app_id + ".desktop")
+    icon = share / "icons/hicolor/512x512/apps" / (app_id + ".png")
+    source = Path(__file__).resolve().parents[1] / "assets/parse.png"
+    if f"Icon={app_id}" not in desktop.read_text().splitlines() or icon.read_bytes() != source.read_bytes():
+        raise RuntimeError("Desktop icon is missing or differs from the selected artwork")
+    properties = subprocess.check_output(["xprop", "-id", window[0], "-f", "_NET_WM_ICON",
+                                          "32c", "WM_CLASS", "_NET_WM_ICON"], text=True, timeout=5)
+    if app_id not in properties or not any(size in properties for size in ("64, 64", "64 x 64")):
+        raise RuntimeError(f"Unexpected X11 icon or application ID: {properties[:250]}")
+    print("Verified Linux desktop file, PNG, X11 application ID and live window icon")
     subprocess.run(["xdotool", "windowfocus", "--sync", window[0]], check=True, timeout=5)
 
     def press(number):
@@ -97,7 +132,7 @@ def scenario(binary, root):
             wait_for(process, rendered)
             elapsed = time.monotonic() - start
             time.sleep(0.2)
-            press = (windows_keys if os.name == "nt" else linux_keys)(process.pid)
+            press = (windows_keys if os.name == "nt" else linux_keys)(process.pid, binary)
 
             def saved():
                 return source.read_bytes() == "café 世界original\r\n".encode()

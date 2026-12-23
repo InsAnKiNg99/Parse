@@ -8,7 +8,7 @@ jobs:
     container: debian:trixie
     steps:
       - name: Install build dependencies
-        run: apt-get update && apt-get install -y xvfb xauth xdotool fonts-dejavu-core bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libgl1-mesa-dri libegl1 libgl1 libsodium-dev libarchive-dev libcurl4-openssl-dev
+        run: apt-get update && apt-get install -y xvfb xauth xdotool x11-utils desktop-file-utils fonts-dejavu-core bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libgl1-mesa-dri libegl1 libgl1 libsodium-dev libarchive-dev libcurl4-openssl-dev
       - name: Check out the triggering SHA-256 commit
         shell: bash
         run: |
@@ -42,8 +42,9 @@ jobs:
         run: |
           mkdir "Linux Test"
           tar -xzf parse-linux-x86_64.tar.gz -C "Linux Test"
-          test "$("Linux Test/bin/parse" --version)" = "Parse 0.1.0"
+          test "$("Linux Test/bin/parse" --version)" = "Parse 0.1.1"
           "Linux Test/bin/parse-pkg" --help
+          desktop-file-validate "Linux Test/share/applications/io.github.InsAnKiNg99.Parse.desktop"
           xvfb-run -a python3 tests/test_desktop.py "Linux Test/bin/parse"
       - uses: actions/upload-artifact@v4
         with:
@@ -106,7 +107,7 @@ jobs:
         run: |
           set -e
           python -m zipfile -e parse-windows-x86_64-portable.zip "Windows Test"
-          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.1.0"
+          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.1.1"
           python tests/test_desktop.py "Windows Test/Parse/bin/parse.exe"
       - name: Sample the full Windows idle working set
         shell: pwsh
@@ -151,7 +152,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.repository == 'InsAnKiNg99/Parse' &&
-      github.event.head_commit.message == 'Release Parse v0.1.0'
+      github.event.head_commit.message == 'Release Parse v0.1.1'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -172,16 +173,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.1.0
+          tag=v0.1.1
           assets=(parse-linux-x86_64.tar.gz parse-windows-x86_64-portable.zip parse-windows-runtime-sources.zip)
           tar -tzf "${assets[0]}" > /dev/null
           unzip -tq "${assets[1]}"
           unzip -tq "${assets[2]}"
           sha256sum "${assets[@]}" | tee SHA256SUMS
           cat > notes.md <<'NOTES'
-          The first stable release of Parse for Windows x86-64 and Debian 13 x86-64. It includes split panes, a keyboard command palette, s7 Scheme, C Tree-sitter support, a directory editor and signed package archives.
+          Parse 0.1.1 brings the sky blue P cursor to the Windows executable, desktop windows and Linux launcher.
 
-          **Changes since Alpha 1** — Saves now check for external edits. Save As protects existing files. Ctrl+X then K closes a saved document. Switching buffers restores the cursor. Package activation requires a reviewed preview and an explicit command. Both extracted builds undergo automated desktop editing tests.
+          **Desktop checks** — The release workflow verifies the Windows executable icons and both live window icons. It validates the Linux launcher, checks the installed artwork and exercises editing, undo, redo and saving on both systems.
 
           **Windows x86-64** — Download **parse-windows-x86_64-portable.zip**, extract the entire folder to a writable location and open **Parse.cmd**. All required non-system DLLs are included. Settings are saved in bin/parse.toml with Alt+X followed by save-settings. For software rendering run Parse.cmd --software.
 
@@ -195,5 +196,5 @@ jobs:
           echo "[Build and verification logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> notes.md
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --target "$GITHUB_SHA" --latest \
-            --title "Parse 0.1.0" --notes-file notes.md "${assets[@]}" SHA256SUMS
+            --title "Parse 0.1.1" --notes-file notes.md "${assets[@]}" SHA256SUMS
           gh release view "$tag" --json url,isDraft,isPrerelease,assets

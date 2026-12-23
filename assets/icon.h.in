@@ -1,0 +1,2 @@
+/* Embedded SDL window icon. Generated from assets/parse.bmp. */
+static const unsigned char parse_icon_bmp[] = { @icon_bytes@ };

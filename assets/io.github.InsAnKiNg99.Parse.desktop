@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Parse
+GenericName=Text Editor
+Comment=Edit text and code with keyboard commands and Scheme
+Exec=parse %F
+Icon=io.github.InsAnKiNg99.Parse
+StartupWMClass=io.github.InsAnKiNg99.Parse
+Terminal=false
+Categories=Development;TextEditor;
+MimeType=text/plain;text/x-csrc;text/x-chdr;
