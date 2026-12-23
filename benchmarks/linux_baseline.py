@@ -43,4 +43,7 @@ if __name__ == "__main__":
     if sys.platform != "linux" or len(sys.argv) < 2:
         raise SystemExit("On Linux run python3 benchmarks/linux_baseline.py STAGE [STAGE...]")
     for path in sys.argv[1:]:
-        print(json.dumps(measure(Path(path).resolve())))
+        report = measure(Path(path).resolve())
+        print(json.dumps(report))
+        if report["installed_bytes"] > 25_000_000 or report["idle_rss_bytes"] > 40_000_000:
+            raise SystemExit("Linux release exceeds the installation or idle memory budget")

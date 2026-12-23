@@ -28,11 +28,12 @@ export PARSE_REPOSITORY="$HOME/parse-archive"
 | M-x package-install example-theme | install example-theme | Resolve all requested packages together against the current catalogue. Existing versions may change. |
 | M-x package-list | list | Verify installed files and list them in dependency order. |
 | M-x package-show example-theme | show example-theme | Inspect the verified main.scm source. |
+| M-x package-activate yes | Editor only | Run the current verified source preview once in this session. |
 | M-x package-update | update | Refresh the entire set from the signed index. |
 | M-x package-remove example-theme | remove example-theme | Remove a directly requested package and unused dependencies. Keep remaining versions pinned. |
 | M-x package-rollback | rollback | Swap the current and previous committed sets offline. |
 
-The editor opens results in a `*packages*` buffer. It refuses truncated output above 1 MiB. Use the CLI for larger scripts. Installation never runs scripts. Inspect every source and its dependencies before using `M-x eval-buffer` deliberately in dependency order. Scheme runs with your account privileges. There is no auto-loading or package sandbox.
+The editor opens results in a `*packages*` buffer. It refuses truncated output above 1 MiB. Use the CLI for larger scripts. Installation never runs scripts. Review each dependency in the order returned by package-list, then the package itself. Run `M-x package-activate yes` in each trusted preview. Activation evaluates exactly the displayed source. A new package operation or one activation attempt invalidates the preview for execution. Use package-show again to retry. The editor blocks eval-buffer on generated output. Removing a package does not revoke commands already loaded in a running session. Scheme runs with your account privileges. There is no auto-loading or package sandbox.
 
 ## Publish an archive
 

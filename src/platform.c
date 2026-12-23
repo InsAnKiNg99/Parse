@@ -6,6 +6,7 @@
 #include <string.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#include <io.h>
 #include <wchar.h>
 #include <windows.h>
 static wchar_t *wide(const char *s) {
@@ -49,12 +50,41 @@ double parse_monotonic_seconds(void) {
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 #endif
+/* Opening a FIFO can otherwise block the UI before the first read. */
+static ParseStatus open_document(const char *path, FILE **out) {
+#ifdef _WIN32
+    FILE *file = parse_fopen(path, "rb");
+    if (!file)
+        return errno == ENOENT ? PARSE_NOTFOUND : PARSE_IO;
+    if (GetFileType((HANDLE)_get_osfhandle(_fileno(file))) != FILE_TYPE_DISK) {
+        fclose(file);
+        return PARSE_UNSUPPORTED;
+    }
+#else
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0)
+        return errno == ENOENT ? PARSE_NOTFOUND : PARSE_IO;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return PARSE_UNSUPPORTED;
+    }
+    FILE *file = fdopen(fd, "rb");
+    if (!file) {
+        close(fd);
+        return PARSE_IO;
+    }
+#endif
+    *out = file;
+    return PARSE_OK;
+}
 ParseStatus parse_read_file(const char *path, ParseString *out) {
     if (!path || !out)
         return PARSE_INVALID;
-    FILE *f = parse_fopen(path, "rb");
-    if (!f)
-        return errno == ENOENT ? PARSE_NOTFOUND : PARSE_IO;
+    FILE *f = NULL;
+    ParseStatus opened = open_document(path, &f);
+    if (opened)
+        return opened;
     ParseString s = {0};
     char chunk[8192];
     ParseStatus r = PARSE_OK;
@@ -87,10 +117,13 @@ static uint64_t stamp_update(uint64_t stamp, const char *data, size_t len) {
 uint64_t parse_content_stamp(const char *data, size_t len) {
     return stamp_update(UINT64_C(14695981039346656037), data, len);
 }
-static ParseStatus check_original(const char *path, uint64_t baseline) {
-    FILE *file = parse_fopen(path, "rb");
-    if (!file)
-        return errno == ENOENT ? PARSE_CONFLICT : PARSE_IO;
+ParseStatus parse_check_original(const char *path, uint64_t baseline) {
+    if (!path || !*path)
+        return PARSE_INVALID;
+    FILE *file = NULL;
+    ParseStatus opened = open_document(path, &file);
+    if (opened)
+        return opened == PARSE_NOTFOUND ? PARSE_CONFLICT : opened;
     uint64_t stamp = parse_content_stamp(NULL, 0);
     char block[16384];
     size_t n;
@@ -143,7 +176,7 @@ static ParseStatus write_atomic(const char *path, const char *data, size_t len, 
     }
     ParseStatus r = ok ? PARSE_OK : PARSE_IO;
     if (!r && baseline)
-        r = check_original(path, *baseline);
+        r = parse_check_original(path, *baseline);
     DWORD flags = MOVEFILE_WRITE_THROUGH;
     if (!exclusive)
         flags |= MOVEFILE_REPLACE_EXISTING;
@@ -192,7 +225,7 @@ static ParseStatus write_atomic(const char *path, const char *data, size_t len, 
             r = PARSE_IO;
     }
     if (!r && baseline)
-        r = check_original(path, *baseline);
+        r = parse_check_original(path, *baseline);
     if (!r && exclusive) {
         if (link(tmp.data, path))
             r = errno == EEXIST ? PARSE_CONFLICT : PARSE_IO;

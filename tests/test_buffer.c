@@ -90,7 +90,9 @@ int main(void) {
     CHECK(!strcmp(parse_buffer_mode(b), "example-mode") && !parse_buffer_dirty(b));
     CHECK(parse_buffer_set_mode(b, "auto") == PARSE_OK && !strcmp(parse_buffer_mode(b), "python"));
     CHECK(!parse_buffer_replace(b, 0, 1, "z", 1));
+    CHECK(!parse_buffer_check_disk(b));
     CHECK(!parse_write_file("mode-test.py", "modified file", 13));
+    CHECK(parse_buffer_check_disk(b) == PARSE_CONFLICT);
     CHECK(parse_buffer_save(b, NULL) == PARSE_CONFLICT && parse_buffer_dirty(b));
     CHECK(!parse_read_file("mode-test.py", &s) && !strcmp(s.data, "modified file"));
     CHECK(parse_buffer_save(b, "parse-buffer-test.txt") == PARSE_CONFLICT);
@@ -102,6 +104,25 @@ int main(void) {
     remove("parse-buffer-test.txt");
     parse_string_destroy(&s);
     parse_buffer_destroy(b);
+    b = parse_buffer_create();
+    CHECK(b && !parse_buffer_replace(b, 0, 0, "abc", 3));
+    ParseMarker *left = parse_marker_create(b, 1, false);
+    ParseMarker *right = parse_marker_create(b, 1, true);
+    ParseMarker *tail = parse_marker_create(b, 3, true);
+    CHECK(left && right && tail && !parse_marker_create(b, 4, false));
+    CHECK(!parse_buffer_replace(b, 1, 0, "xy", 2));
+    CHECK(parse_marker_position(left) == 1 && parse_marker_position(right) == 3 &&
+          parse_marker_position(tail) == 5);
+    CHECK(!parse_buffer_undo(b, NULL) && parse_marker_position(right) == 1 &&
+          parse_marker_position(tail) == 3);
+    parse_marker_destroy(right);
+    CHECK(!parse_buffer_redo(b, NULL) && parse_marker_position(left) == 1);
+    CHECK(!parse_buffer_generate(b, "*test*", "", 0));
+    CHECK(parse_marker_position(tail) == SIZE_MAX);
+    parse_marker_destroy(tail);
+    parse_buffer_destroy(b);
+    CHECK(parse_marker_position(left) == SIZE_MAX);
+    parse_marker_destroy(left);
     puts("buffer randomized and Unicode tests passed");
     return 0;
 }

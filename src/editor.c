@@ -186,6 +186,13 @@ void parse_editor_line_move(ParseEditor *e, int delta) {
         pos = parse_buffer_next(v->buffer, pos);
     v->cursor = pos > end ? end : pos;
 }
+static void visit(ParseEditor *e, ParseBuffer *next) {
+    ParseView *view = parse_editor_view(e);
+    if (view->buffer == next)
+        return;
+    parse_buffer_remember_point(view->buffer, view->cursor);
+    *view = (ParseView){.buffer = next, .cursor = parse_buffer_point(next)};
+}
 ParseStatus parse_editor_new(ParseEditor *e, const char *path) {
     if (path && *path) {
         for (size_t i = 0; i < e->buffers.len; i++) {
@@ -209,14 +216,14 @@ ParseStatus parse_editor_new(ParseEditor *e, const char *path) {
         parse_buffer_destroy(b);
         return r;
     }
-    e->views[e->active] = (ParseView){.buffer = b};
+    visit(e, b);
     return PARSE_OK;
 }
 ParseStatus parse_editor_switch(ParseEditor *e, size_t i) {
     ParseBuffer **b = parse_vector_at(&e->buffers, i);
     if (!b)
         return PARSE_INVALID;
-    e->views[e->active] = (ParseView){.buffer = *b};
+    visit(e, *b);
     return PARSE_OK;
 }
 ParseStatus parse_editor_split(ParseEditor *e, bool vertical) {
@@ -309,7 +316,7 @@ static ParseStatus cmd_save(ParseEditor *e, const char *a) {
 static void replace_views(ParseEditor *e, ParseBuffer *original, ParseBuffer *next) {
     for (int i = 0; i < e->view_count; ++i)
         if (e->views[i].buffer == original)
-            e->views[i] = (ParseView){.buffer = next};
+            e->views[i] = (ParseView){.buffer = next, .cursor = parse_buffer_point(next)};
 }
 ParseStatus parse_editor_output(ParseEditor *e, ParseBuffer **slot, const char *name,
                                 const char *text, size_t len) {
@@ -337,7 +344,7 @@ ParseStatus parse_editor_output(ParseEditor *e, ParseBuffer **slot, const char *
     }
     *slot = target;
     replace_views(e, target, target);
-    e->views[e->active] = (ParseView){.buffer = target};
+    visit(e, target);
     return PARSE_OK;
 }
 static ParseStatus cmd_reload(ParseEditor *e, const char *arg) {

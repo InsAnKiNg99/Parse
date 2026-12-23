@@ -8,7 +8,15 @@ typedef struct {
     ParseString old, new;
     uint64_t before, after;
 } Edit;
+struct ParseMarker {
+    ParseBuffer *owner;
+    ParseMarker *next;
+    size_t at;
+    bool advance;
+};
 struct ParseBuffer {
+    ParseMarker *markers;
+    size_t point;
     char *data;
     size_t cap, lo, hi;
     size_t *lines;
@@ -39,6 +47,9 @@ size_t parse_buffer_size(const ParseBuffer *b) { return b ? size(b) : 0; }
 uint64_t parse_buffer_id(const ParseBuffer *b) { return b->id; }
 uint64_t parse_buffer_revision(const ParseBuffer *b) { return b->revision; }
 bool parse_buffer_dirty(const ParseBuffer *b) { return b->state != b->saved; }
+ParseStatus parse_buffer_check_disk(const ParseBuffer *b) {
+    return b && b->path.len ? parse_check_original(b->path.data, b->disk_stamp) : PARSE_INVALID;
+}
 bool parse_buffer_crlf(const ParseBuffer *b) { return b->crlf; }
 const char *parse_buffer_path(const ParseBuffer *b) { return b->path.data ? b->path.data : ""; }
 bool parse_mode_valid(const char *mode) {
@@ -79,6 +90,32 @@ static bool boundary(const ParseBuffer *b, size_t pos) {
     return pos <= size(b) &&
            (pos == size(b) || ((unsigned char)parse_buffer_byte(b, pos) & 0xc0u) != 0x80u);
 }
+ParseMarker *parse_marker_create(ParseBuffer *b, size_t at, bool advance) {
+    if (!b || !boundary(b, at))
+        return NULL;
+    ParseMarker *m = parse_alloc(sizeof *m);
+    if (m) {
+        *m = (ParseMarker){b, b->markers, at, advance};
+        b->markers = m;
+    }
+    return m;
+}
+void parse_marker_destroy(ParseMarker *m) {
+    if (m && m->owner) {
+        ParseMarker **link = &m->owner->markers;
+        while (*link && *link != m)
+            link = &(*link)->next;
+        if (*link)
+            *link = m->next;
+    }
+    parse_free(m);
+}
+size_t parse_marker_position(const ParseMarker *m) { return m && m->owner ? m->at : SIZE_MAX; }
+void parse_buffer_remember_point(ParseBuffer *b, size_t at) {
+    if (b && boundary(b, at))
+        b->point = at;
+}
+size_t parse_buffer_point(const ParseBuffer *b) { return b->point; }
 ParseStatus parse_buffer_copy(const ParseBuffer *b, size_t at, size_t len, ParseString *out) {
     if (!b || !out || at > size(b) || len > size(b) - at)
         return PARSE_INVALID;
@@ -107,6 +144,12 @@ static void clear_history(ParseBuffer *b) {
     b->history_len = b->history_pos = b->history_bytes = 0;
 }
 static void destroy_fields(ParseBuffer *b) {
+    while (b->markers) {
+        ParseMarker *m = b->markers;
+        b->markers = m->next;
+        m->owner = NULL;
+        m->next = NULL;
+    }
     clear_history(b);
     parse_free(b->history);
     parse_free(b->data);
@@ -244,6 +287,13 @@ static ParseStatus prepare_edit(ParseBuffer *b, size_t at, size_t len, const cha
     }
     return reserve_gap(b, n > len ? n - len : 0);
 }
+static size_t track(size_t pos, size_t at, size_t len, size_t n, bool advance) {
+    if (pos < at)
+        return pos;
+    if (pos > at + len)
+        return pos - len + n;
+    return at + (advance ? n : 0);
+}
 static void apply_edit(ParseBuffer *b, size_t at, size_t len, const char *text, size_t n,
                        size_t first, size_t last, size_t add) {
     size_t tail = b->line_count - last;
@@ -260,6 +310,9 @@ static void apply_edit(ParseBuffer *b, size_t at, size_t len, const char *text, 
     if (n)
         memcpy(b->data + b->lo, text, n);
     b->lo += n;
+    for (ParseMarker *m = b->markers; m; m = m->next)
+        m->at = track(m->at, at, len, n, m->advance);
+    b->point = track(b->point, at, len, n, true);
     b->revision++;
 }
 static ParseStatus raw_edit(ParseBuffer *b, size_t at, size_t len, const char *s, size_t n) {
@@ -412,6 +465,7 @@ ParseStatus parse_buffer_open(ParseBuffer *b, const char *path) {
         parse_buffer_destroy(t);
         return r;
     }
+    t->point = 0;
     t->revision = b->revision + 1;
     destroy_fields(b);
     *b = *t;
@@ -543,6 +597,7 @@ ParseStatus parse_buffer_generate(ParseBuffer *b, const char *name, const char *
         return r;
     }
     t->generated = true;
+    t->point = 0;
     t->revision = b->revision + 1;
     destroy_fields(b);
     *b = *t;

@@ -10,6 +10,10 @@
 int main(void) {
     const char *path = "parse-test-file.tmp";
     ParseString s = {0};
+#ifndef _WIN32
+    CHECK(parse_read_file("/dev/null", &s) == PARSE_UNSUPPORTED);
+    CHECK(parse_read_file(".", &s) == PARSE_UNSUPPORTED);
+#endif
     remove(path);
     CHECK(parse_read_file(path, &s) == PARSE_NOTFOUND);
     CHECK(parse_write_file(path, "hello\r\n", 7) == PARSE_OK);

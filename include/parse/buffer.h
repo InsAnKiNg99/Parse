@@ -2,6 +2,13 @@
 #define PARSE_BUFFER_H
 #include "parse/foundation.h"
 typedef struct ParseBuffer ParseBuffer;
+/* Caller-owned tracking positions. Release even after closing or replacing the buffer. */
+typedef struct ParseMarker ParseMarker;
+ParseMarker *parse_marker_create(ParseBuffer *b, size_t at, bool advance);
+void parse_marker_destroy(ParseMarker *m);
+size_t parse_marker_position(const ParseMarker *m);
+void parse_buffer_remember_point(ParseBuffer *b, size_t at);
+size_t parse_buffer_point(const ParseBuffer *b);
 ParseBuffer *parse_buffer_create(void);
 void parse_buffer_destroy(ParseBuffer *b);
 ParseStatus parse_buffer_open(ParseBuffer *b, const char *path);
@@ -18,6 +25,7 @@ size_t parse_buffer_size(const ParseBuffer *b);
 bool parse_buffer_dirty(const ParseBuffer *b);
 uint64_t parse_buffer_id(const ParseBuffer *b);
 uint64_t parse_buffer_revision(const ParseBuffer *b);
+ParseStatus parse_buffer_check_disk(const ParseBuffer *b);
 bool parse_buffer_crlf(const ParseBuffer *b);
 char parse_buffer_byte(const ParseBuffer *b, size_t at);
 ParseStatus parse_buffer_copy(const ParseBuffer *b, size_t at, size_t len, ParseString *out);

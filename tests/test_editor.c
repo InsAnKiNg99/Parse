@@ -104,6 +104,11 @@ int main(void) {
     CHECK(!parse_editor_output(&e, &output, "*build*", "x", 1));
     CHECK(parse_buffer_id(output) != id && !e.views[1].cursor && e.buffers.len == 2);
     CHECK(parse_editor_command(&e, "kill-buffer", NULL) == PARSE_UNSUPPORTED);
+    CHECK(!parse_editor_switch(&e, 0));
+    CHECK(!parse_editor_insert(&e, "text", 4));
+    e.views[e.active].cursor = 2;
+    CHECK(!parse_editor_switch(&e, 1));
+    CHECK(!parse_editor_switch(&e, 0) && parse_editor_view(&e)->cursor == 2);
     remove("hook-test.txt");
     parse_editor_destroy(&e);
     puts("editor tests passed");

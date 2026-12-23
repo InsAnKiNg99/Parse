@@ -10,6 +10,7 @@ ParseStatus parse_copy_exclusive(const char *source, const char *destination);
 ParseStatus parse_move_exclusive(const char *source, const char *destination);
 ParseStatus parse_write_file(const char *path, const char *data, size_t len);
 /* A NULL baseline creates a new file exclusively. */
+ParseStatus parse_check_original(const char *path, uint64_t baseline);
 uint64_t parse_content_stamp(const char *data, size_t len);
 ParseStatus parse_write_checked(const char *path, const char *data, size_t len,
                                 const uint64_t *baseline);

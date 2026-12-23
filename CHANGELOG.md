@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0
+
+- Detect external changes before save and execution. Protect existing Save As destinations, refuse special input files and support reloading clean documents.
+- Restore cursor positions across document changes, add C tracking markers and safely close saved documents across shared panes.
+- Clip text at grapheme boundaries, highlight IME selections and allow function-key bindings.
+- Reuse process output buffers and require an explicit action to activate a reviewed package preview.
+- Test the extracted Windows and Linux distributions through visible windows and verify Unicode, undo and redo on disk.
+
 ## 0.1.0-alpha.1
 
 - C17 foundation, checked allocation, CMake presets and tests.

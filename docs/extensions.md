@@ -46,3 +46,9 @@ Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A 
 ```
 
 The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C uses Tree-sitter for syntax and selection. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.
+
+## Document markers in C
+
+The core API in `include/parse/buffer.h` exposes `parse_marker_create(buffer, byte, advance)`. Use a UTF-8 boundary. At a replacement or insertion, a marker inside the changed range stays at the start when `advance` is false and follows the replacement when true. Later markers shift by the change in length. Edits, undo and redo use the same rule. Each marker is caller-owned and must be released with `parse_marker_destroy`. A reload, regenerated buffer or closed document detaches outstanding markers. Their positions then return `SIZE_MAX`. Use the API on the editor thread. This is a core C interface, separate from the runtime extension ABI.
+
+Bind plain function keys using their SDL names, for example `(define-key! "F6" 'save-buffer)`. The OS may reserve some combinations.

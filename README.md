@@ -2,11 +2,11 @@
 
 A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 
-**0.1.0-alpha.1 is an experimental preview.** Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+**Parse 0.1.0** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
 
-## What works in the development build
+## Features
 
 - UTF-8 gap buffer, incremental line-offset index, grapheme-aware movement, selection, undo/redo, UTF-8 file I/O with BOM and CRLF handling.
 - Multiple buffers and split panes sharing document text.
@@ -20,13 +20,13 @@ A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 - Interactive settings, eight color overrides, TOML persistence and portable settings.
 - [Signed static packages](docs/packages.md) with dependency resolution, install, update, removal, source inspection and offline rollback.
 
-Complex text layout, interactive GPU testing and production packaging are still in development. See [development status](docs/status.md).
+See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.0-alpha.1)
+## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.0)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
 - **Linux x86-64** — Install the Debian 13 dependencies below, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
-- Verify your archive against the release's `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. These preview binaries are unsigned. The separate Windows runtime source archive is for developers.
+- Verify your archive against the release's `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. These binaries are unsigned. The separate Windows runtime source archive is for developers.
 
 Press Alt+X and enter `customize`. Use `save-settings` to persist preferences in `bin/parse.toml`. External compilers and script interpreters are separate.
 
@@ -97,7 +97,7 @@ accent = "#58a6ff"
 
 ## International text and long lines
 
-The editor previews input method composition at the caret in documents and prompts. Only committed input enters the undo history. Each pane follows the cursor horizontally and clips long lines on UTF-8 boundaries. Complex bidirectional layout, complete font fallback and glyph-accurate click placement are still in development.
+The editor previews input method composition at the caret in documents and prompts. Only committed input enters the undo history. Each pane follows the cursor horizontally and clips long lines at grapheme boundaries. The composition preview marks the input method’s selection. Complex bidirectional layout, complete font fallback and glyph-accurate click placement are still in development.
 
 See [performance measurements](docs/performance.md) for the `size` and `release` presets.
 
@@ -108,7 +108,8 @@ See [performance measurements](docs/performance.md) for the `size` and `release`
 | M-x (Alt+x) | Command palette, fuzzy command matching |
 | C-x C-f | Open existing file |
 | C-x C-s | Save buffer (prompts for path if unnamed) |
-| C-x b | Cycle buffers |
+| C-x b | Cycle buffers and restore the last cursor position |
+| C-x k | Close a saved document across all its panes |
 | C-x 2 / C-x 3 | Split below / right |
 | C-x o | Focus next pane |
 | C-x 1 | Keep only selected pane |
@@ -125,6 +126,12 @@ See [performance measurements](docs/performance.md) for the `size` and `release`
 | C-x C-c | Exit (confirm unsaved changes) |
 
 Type `M-x new-buffer` for a new document; `M-x save-as` saves it. In the command palette, append an argument after a space, then Enter (e.g. `set-variable line-numbers relative`).
+
+## Saving and recovering edits
+
+A save checks whether the on-disk contents changed since the last load or save. If another tool changed or removed the file, your edits remain in memory. Use `M-x save-as PATH` with an unused filename to keep both versions. Save As refuses to overwrite another file. To refresh a clean document from disk, run `M-x revert-buffer`. Reloading clears its undo history and resets all its panes. Closing or reloading a dirty document is blocked until you save or undo its edits.
+
+The check detects ordinary external changes. It cannot exclude a writer racing the final replacement. Keep backups of important files. Settings have a separate save command that replaces the specified TOML file.
 
 ## Scripting and customization
 
@@ -175,7 +182,7 @@ Package planning is read-only:
 ./build/debug/parse --package-plan examples/index.toml example-theme
 ```
 
-Or use `M-x package-plan examples/index.toml|example-theme`. For installation, see the [signed package guide](docs/packages.md). The optional helper requires libcurl 7.85+, libsodium and libarchive. The transaction test uses Python 3 and OpenSSL 3. No packages run automatically.
+Or use `M-x package-plan examples/index.toml|example-theme`. For installation, see the [signed package guide](docs/packages.md). The optional helper requires libcurl 7.85+, libsodium and libarchive. The transaction test uses Python 3 and OpenSSL 3. No packages run automatically. Inspect each dependency in order using `M-x package-show NAME` and use `M-x package-activate yes` only for source you trust.
 
 ## License
 

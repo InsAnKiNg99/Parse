@@ -875,6 +875,14 @@ static void run(Gui *g, const char *cmd, const char *arg) {
             parse_editor_message(g->e, "Save the current file before execution");
             return;
         }
+        if (parse_buffer_check_disk(b)) {
+            report(g, PARSE_OK, "Source changed or unavailable. Review it before execution.");
+            return;
+        }
+        if (*path == '-' || *path == '@') {
+            report(g, PARSE_OK, "Use an absolute path for this filename before execution.");
+            return;
+        }
         const char *tcc = getenv("PARSE_TCC");
         if (!tcc || !*tcc)
             tcc = "tcc";
