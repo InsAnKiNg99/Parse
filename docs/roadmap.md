@@ -1,6 +1,6 @@
 # Roadmap
 
-1. Harden the core API, edit markers, grouped undo and failure paths.
+1. Harden the core API, edit markers, general edit transactions and failure paths.
 2. Interactive Windows and Linux GUI validation, Unicode layout, fonts, cursor geometry, native IME tests, grapheme-aware scrolling and accessibility.
 3. Script hooks, scoped variables and major/minor keymaps, additional grammar packages, diagnostic buffers.
 4. Live HTTPS repository tests, cache cleanup, key rotation and explicit package activation.

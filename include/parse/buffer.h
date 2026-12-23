@@ -18,6 +18,12 @@ char parse_buffer_byte(const ParseBuffer *b, size_t at);
 ParseStatus parse_buffer_copy(const ParseBuffer *b, size_t at, size_t len, ParseString *out);
 ParseStatus parse_buffer_replace(ParseBuffer *b, size_t at, size_t len, const char *text,
                                  size_t text_len);
+/* A typing run may merge adjacent inserts, never crossing a save point. */
+ParseStatus parse_buffer_type(ParseBuffer *b, size_t at, const char *text, size_t n, bool join);
+typedef struct {
+    size_t at, removed, inserted;
+} ParseChange;
+ParseStatus parse_buffer_history_step(ParseBuffer *b, bool redo, ParseChange *change);
 ParseStatus parse_buffer_undo(ParseBuffer *b, size_t *cursor);
 ParseStatus parse_buffer_redo(ParseBuffer *b, size_t *cursor);
 size_t parse_buffer_line_count(const ParseBuffer *b);

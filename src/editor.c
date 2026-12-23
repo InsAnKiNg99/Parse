@@ -128,6 +128,16 @@ ParseStatus parse_editor_insert(ParseEditor *e, const char *s, size_t n) {
     }
     return r;
 }
+ParseStatus parse_editor_type(ParseEditor *e, const char *text, size_t n, bool join) {
+    ParseView *v = parse_editor_view(e);
+    if (v->selecting)
+        return parse_editor_insert(e, text, n);
+    size_t at = v->cursor;
+    ParseStatus r = parse_buffer_type(v->buffer, at, text, n, join);
+    if (!r)
+        update_views(e, v->buffer, at, 0, n);
+    return r;
+}
 ParseStatus parse_editor_delete(ParseEditor *e, bool backward) {
     ParseView *v = parse_editor_view(e);
     size_t at, len;
@@ -233,33 +243,24 @@ ParseStatus parse_editor_close_view(ParseEditor *e) {
     e->nodes[0] = (ParseLayout){-1, -1, 0, false};
     return PARSE_OK;
 }
-static void clamp_views(ParseEditor *e, ParseBuffer *b) {
-    for (int i = 0; i < e->view_count; i++)
-        if (e->views[i].buffer == b) {
-            size_t max = parse_buffer_size(b);
-            if (e->views[i].cursor > max)
-                e->views[i].cursor = max;
-            if (e->views[i].mark > max)
-                e->views[i].mark = max;
-            while (e->views[i].cursor &&
-                   ((unsigned char)parse_buffer_byte(b, e->views[i].cursor) & 0xc0u) == 0x80u)
-                e->views[i].cursor--;
-            e->views[i].selecting = false;
-        }
+static ParseStatus history_step(ParseEditor *e, bool redo) {
+    ParseChange change;
+    ParseView *v = parse_editor_view(e);
+    ParseStatus r = parse_buffer_history_step(v->buffer, redo, &change);
+    if (!r) {
+        update_views(e, v->buffer, change.at, change.removed, change.inserted);
+        v->cursor = v->mark = change.at + change.inserted;
+        v->selecting = false;
+    }
+    return r;
 }
 static ParseStatus cmd_undo(ParseEditor *e, const char *a) {
     (void)a;
-    ParseStatus r = parse_buffer_undo(buf(e), &parse_editor_view(e)->cursor);
-    if (!r)
-        clamp_views(e, buf(e));
-    return r;
+    return history_step(e, false);
 }
 static ParseStatus cmd_redo(ParseEditor *e, const char *a) {
     (void)a;
-    ParseStatus r = parse_buffer_redo(buf(e), &parse_editor_view(e)->cursor);
-    if (!r)
-        clamp_views(e, buf(e));
-    return r;
+    return history_step(e, true);
 }
 static ParseStatus cmd_open(ParseEditor *e, const char *a) {
     return a && *a ? parse_editor_new(e, a) : PARSE_INVALID;

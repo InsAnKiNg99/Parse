@@ -50,6 +50,7 @@ ParseStatus parse_editor_split(ParseEditor *e, bool vertical);
 ParseStatus parse_editor_close_view(ParseEditor *e);
 ParseStatus parse_editor_replace(ParseEditor *e, size_t at, size_t len, const char *s, size_t n);
 ParseStatus parse_editor_insert(ParseEditor *e, const char *text, size_t n);
+ParseStatus parse_editor_type(ParseEditor *e, const char *text, size_t n, bool join);
 ParseStatus parse_editor_delete(ParseEditor *e, bool backward);
 void parse_editor_move(ParseEditor *e, int direction);
 void parse_editor_line_move(ParseEditor *e, int delta);

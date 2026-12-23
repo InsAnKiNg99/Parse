@@ -3,7 +3,7 @@
 | Phase | Status |
 |---|---|
 | 2 Foundation | Core utilities and platform file/timing operations tested by Linux and Windows CI. |
-| 3 Editing engine | UTF-8 gap buffer, flat incremental line index, grapheme navigation, single-edit undo/redo, search, file I/O implemented. Standalone markers, edit grouping and blocked index remain future work. |
+| 3 Editing engine | UTF-8 gap buffer, flat incremental line index, grapheme navigation, grouped typing undo/redo, search, file I/O implemented. Standalone markers, general edit transactions and blocked index remain future work. |
 | 4 GUI | SDL3 window, split panes, relative/absolute/off line numbers, text/selection, scrolling, status/minibuffer. Dummy/software window lifecycle tested; interactive real display and GPU need validation. |
 | 5 Scripting | s7 evaluation, command registration, configuration, option inspection, after-save callback and key bindings. Keymap prefix matching uses a flat sequence registry rather than trie; full mode hierarchy, additional hooks and complete inspection remain future development. |
 | 6 Development services | C grammar, incremental parser, syntax highlighting and node selection; asynchronous SDL subprocess capture; TinyCC and dynamic libtcc 0.9.27 trusted extensions. No multi-language grammar package system or diagnostic navigation yet. |
@@ -15,7 +15,7 @@
 
 There is no claim of full bidirectional visual layout, font fallback, ligature cursor mapping, graphical accessibility or terminal emulation yet. SDL3_ttf handles glyph shaping but the editor's visual cursor mapping must be improved for complex writing systems. UTF-8 validation, grapheme navigation, input method composition previews and horizontal cursor following are supported. Preedit selection highlighting and full grapheme-aware viewport clipping are pending. The fallback debug font is not suitable for general international editing.
 
-The line index provides logarithmic lookup but uses a contiguous array and can require shifting many entries. Syntax parsing uses bounded snapshots and prefix/suffix edit derivation; it runs synchronously and is capped at 8 MiB. Syntax highlighting is a small C query set. Undo history stores individual replacements, not grouped multi-operation transactions. Large-file, multi-cursor, persistent-undo and arbitrary buffer-specific mode support are pending. External process output is bounded to 1 MiB. Native extension unloading is only performed on app exit.
+The line index provides logarithmic lookup but uses a contiguous array and can require shifting many entries. Syntax parsing uses bounded snapshots and prefix/suffix edit derivation; it runs synchronously and is capped at 8 MiB. Syntax highlighting is a small C query set. Adjacent typing within 750 ms shares one undo entry, capped at 4 KiB. Arbitrary multi-operation transactions are pending. Large-file, multi-cursor, persistent-undo and arbitrary buffer-specific mode support are pending. External process output is bounded to 1 MiB. Native extension unloading is only performed on app exit.
 
 Filesystem copy/move/new-file reject an already observed destination; they are not race-free no-clobber transactions. Destructive directory operation is explicit permanent nonrecursive deletion only. File save uses same-directory temporary replacement where possible. No malicious file handling sandbox is implied.
 

@@ -44,6 +44,7 @@ typedef struct {
     ParseSyntax *syntax;
 #endif
     ParseString input, preedit;
+    Uint64 typed_at;
     int candidate;
     float char_w, row_h;
     int scale, font_size;
@@ -927,6 +928,10 @@ static void submit(Gui *g) {
 static void key(Gui *g, const SDL_KeyboardEvent *k) {
     g->suppress[0] = 0;
     SDL_Keycode c = k->key;
+    if ((k->mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) || c == SDLK_ESCAPE || c == SDLK_LEFT ||
+        c == SDLK_RIGHT || c == SDLK_UP || c == SDLK_DOWN || c == SDLK_HOME || c == SDLK_END ||
+        g->prompt != PROMPT_NONE)
+        g->typed_at = 0;
     bool ctrl = (k->mod & SDL_KMOD_CTRL) != 0, alt = (k->mod & SDL_KMOD_ALT) != 0,
          shift = (k->mod & SDL_KMOD_SHIFT) != 0;
     if (c == SDLK_ESCAPE || (ctrl && c == SDLK_G)) {
@@ -1073,10 +1078,12 @@ static void event(Gui *g, SDL_Event *ev) {
         g->redraw = true;
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+        g->typed_at = 0;
         parse_string_destroy(&g->preedit);
         g->redraw = true;
         break;
     case SDL_EVENT_TEXT_EDITING: {
+        g->typed_at = 0;
         const char *text = ev->edit.text ? ev->edit.text : "";
         if (parse_string_set(&g->preedit, text, strlen(text)))
             parse_string_destroy(&g->preedit);
@@ -1105,8 +1112,14 @@ static void event(Gui *g, SDL_Event *ev) {
             parse_string_append(&g->input, ev->text.text, strlen(ev->text.text));
             g->candidate = 0;
             g->redraw = true;
-        } else
-            report(g, parse_editor_insert(g->e, ev->text.text, strlen(ev->text.text)), NULL);
+        } else {
+            Uint64 now = SDL_GetTicks();
+            bool join = g->typed_at && now - g->typed_at <= 750;
+            ParseStatus status =
+                parse_editor_type(g->e, ev->text.text, strlen(ev->text.text), join);
+            g->typed_at = status ? 0 : now;
+            report(g, status, NULL);
+        }
         break;
     case SDL_EVENT_MOUSE_WHEEL: {
         ParseView *v = parse_editor_view(g->e);
@@ -1122,6 +1135,7 @@ static void event(Gui *g, SDL_Event *ev) {
         break;
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        g->typed_at = 0;
         float x = ev->button.x / (float)g->scale, y = ev->button.y / (float)g->scale;
         for (int i = 0; i < g->e->view_count; i++) {
             SDL_FRect r = g->rects[i];

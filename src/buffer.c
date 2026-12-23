@@ -14,7 +14,7 @@ struct ParseBuffer {
     size_t *lines;
     size_t line_count, line_cap;
     ParseString path, name;
-    bool generated;
+    bool generated, typing;
     bool crlf, bom;
     Edit *history;
     size_t history_len, history_cap, history_pos, history_bytes;
@@ -292,34 +292,63 @@ ParseStatus parse_buffer_replace(ParseBuffer *b, size_t at, size_t len, const ch
         clear_history(b);
         apply_edit(b, at, len, text, n, first, last, add);
     }
+    b->typing = false;
     b->state = ++b->next_state;
     return PARSE_OK;
 }
-ParseStatus parse_buffer_undo(ParseBuffer *b, size_t *cursor) {
-    if (!b->history_pos)
+ParseStatus parse_buffer_type(ParseBuffer *b, size_t at, const char *text, size_t n, bool join) {
+    if (!b || b->generated || !text || !n)
+        return PARSE_INVALID;
+    bool simple = n <= 4096 && !memchr(text, '\n', n) && !memchr(text, '\r', n);
+    if (simple && join && b->typing && b->state != b->saved && b->history_pos &&
+        b->history_pos == b->history_len && b->history_bytes <= HISTORY_LIMIT - n) {
+        Edit *last_edit = &b->history[b->history_pos - 1];
+        if (!last_edit->old.len && last_edit->at + last_edit->new.len == at &&
+            last_edit->new.len <= 4096 - n) {
+            size_t first, last, add;
+            ParseStatus r = prepare_edit(b, at, 0, text, n, &first, &last, &add);
+            if (!r)
+                r = parse_string_append(&last_edit->new, text, n);
+            if (r)
+                return r;
+            apply_edit(b, at, 0, text, n, first, last, add);
+            b->history_bytes += n;
+            last_edit->after = b->state = ++b->next_state;
+            return PARSE_OK;
+        }
+    }
+    ParseStatus r = parse_buffer_replace(b, at, 0, text, n);
+    if (!r)
+        b->typing = simple;
+    return r;
+}
+ParseStatus parse_buffer_history_step(ParseBuffer *b, bool redo, ParseChange *change) {
+    if (redo ? b->history_pos == b->history_len : !b->history_pos)
         return PARSE_NOTFOUND;
-    Edit *e = &b->history[b->history_pos - 1];
-    ParseStatus r = raw_edit(b, e->at, e->new.len, e->old.data, e->old.len);
+    Edit *e = &b->history[redo ? b->history_pos : b->history_pos - 1];
+    const ParseString *from = redo ? &e->old : &e->new, *to = redo ? &e->new : &e->old;
+    ParseStatus r = raw_edit(b, e->at, from->len, to->data, to->len);
     if (!r) {
-        b->history_pos--;
-        b->state = e->before;
-        if (cursor)
-            *cursor = e->at + e->old.len;
+        b->typing = false;
+        b->history_pos = redo ? b->history_pos + 1 : b->history_pos - 1;
+        b->state = redo ? e->after : e->before;
+        if (change)
+            *change = (ParseChange){e->at, from->len, to->len};
     }
     return r;
 }
-ParseStatus parse_buffer_redo(ParseBuffer *b, size_t *cursor) {
-    if (b->history_pos == b->history_len)
-        return PARSE_NOTFOUND;
-    Edit *e = &b->history[b->history_pos];
-    ParseStatus r = raw_edit(b, e->at, e->old.len, e->new.data, e->new.len);
-    if (!r) {
-        b->history_pos++;
-        b->state = e->after;
-        if (cursor)
-            *cursor = e->at + e->new.len;
-    }
+static ParseStatus history_cursor(ParseBuffer *b, bool redo, size_t *cursor) {
+    ParseChange change;
+    ParseStatus r = parse_buffer_history_step(b, redo, &change);
+    if (!r && cursor)
+        *cursor = change.at + change.inserted;
     return r;
+}
+ParseStatus parse_buffer_undo(ParseBuffer *b, size_t *cursor) {
+    return history_cursor(b, false, cursor);
+}
+ParseStatus parse_buffer_redo(ParseBuffer *b, size_t *cursor) {
+    return history_cursor(b, true, cursor);
 }
 ParseStatus parse_buffer_open(ParseBuffer *b, const char *path) {
     ParseString s = {0};

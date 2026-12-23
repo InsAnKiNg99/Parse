@@ -23,6 +23,19 @@ int main(void) {
     CHECK(parse_editor_insert(&e, "!", 1) == PARSE_OK && e.views[1].cursor == 8);
     CHECK(parse_editor_command(&e, "undo", NULL) == PARSE_OK);
     CHECK(parse_buffer_size(e.views[0].buffer) == 7);
+    e.views[0].cursor = 0;
+    e.views[1].cursor = 5;
+    e.views[1].mark = 4;
+    e.views[1].selecting = true;
+    CHECK(parse_editor_type(&e, "x", 1, false) == PARSE_OK);
+    CHECK(parse_editor_type(&e, "y", 1, true) == PARSE_OK);
+    CHECK(e.views[1].cursor == 7 && e.views[1].mark == 6);
+    CHECK(parse_editor_command(&e, "undo", NULL) == PARSE_OK);
+    CHECK(e.views[0].cursor == 0 && e.views[1].cursor == 5 && e.views[1].mark == 4 &&
+          e.views[1].selecting);
+    CHECK(parse_editor_command(&e, "redo", NULL) == PARSE_OK);
+    CHECK(e.views[0].cursor == 2 && e.views[1].cursor == 7 && e.views[1].mark == 6);
+    CHECK(parse_editor_command(&e, "undo", NULL) == PARSE_OK);
     CHECK(parse_editor_command(&e, "new-buffer", NULL) == PARSE_OK && e.buffers.len == 2);
     CHECK(parse_editor_switch(&e, 0) == PARSE_OK);
     CHECK(parse_editor_command(&e, "search", "xyz") == PARSE_OK &&
