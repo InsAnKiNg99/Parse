@@ -120,6 +120,8 @@ Type `M-x new-buffer` for a new document; `M-x save-as` saves it. In the command
 
 ## Scripting and customization
 
+Use `M-x mode` to inspect the active buffer, `M-x mode c` to override it, and `M-x mode auto` to restore filename detection. See [language modes and local keymaps](docs/extensions.md#language-modes).
+
 ```scheme
 (set-option! 'line-numbers 'relative)
 (set-option! 'font-size 18)

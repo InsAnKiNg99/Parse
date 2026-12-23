@@ -11,3 +11,4 @@
 - Input method previews, horizontal cursor tracking, size preset and staged development builds.
 - Scheme option inspection and an after-save callback with recursive-save protection.
 - Group adjacent typing into undo steps and shift shared pane cursors on history replay.
+- Buffer-local language modes and mode-specific key sequences in Scheme.

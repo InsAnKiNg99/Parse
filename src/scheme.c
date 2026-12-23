@@ -78,6 +78,12 @@ static s7_pointer bind(s7_scheme *sc, s7_pointer args) {
     const char *k = name(s7_car(args)), *c = name(s7_cadr(args));
     return status(sc, k && c ? parse_editor_bind(active, k, c) : PARSE_INVALID);
 }
+static s7_pointer bind_mode(s7_scheme *sc, s7_pointer args) {
+    const char *mode = name(s7_car(args)), *sequence = name(s7_cadr(args));
+    const char *command = name(s7_caddr(args));
+    return status(sc,
+                  mode ? parse_editor_bind_mode(active, mode, sequence, command) : PARSE_INVALID);
+}
 static s7_pointer execute(s7_scheme *sc, s7_pointer args) {
     const char *k = name(s7_car(args)),
                *a = s7_is_null(sc, s7_cdr(args)) ? NULL : name(s7_cadr(args));
@@ -159,6 +165,8 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
                        "Set the command invoked with the saved path, or #f to clear");
     s7_define_function(sc, "set-option!", option, 2, 0, false, "Set a built-in option");
     s7_define_function(sc, "define-key!", bind, 2, 0, false, "Bind a key sequence to a command");
+    s7_define_function(sc, "define-mode-key!", bind_mode, 3, 0, false,
+                       "Bind a mode-specific key sequence");
     s7_define_function(sc, "execute-command", execute, 1, 1, false, "Execute a registered command");
     s7_define_function(sc, "register-command!", register_command, 3, 0, false,
                        "Register a name, doc string and one-argument Scheme procedure");

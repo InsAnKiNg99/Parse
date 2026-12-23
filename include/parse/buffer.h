@@ -9,6 +9,10 @@ ParseStatus parse_buffer_save(ParseBuffer *b, const char *path);
 ParseStatus parse_buffer_generate(ParseBuffer *b, const char *name, const char *text, size_t len);
 bool parse_buffer_generated(const ParseBuffer *b);
 const char *parse_buffer_name(const ParseBuffer *b);
+/* A manual mode overrides filename detection until reset to "auto". */
+const char *parse_buffer_mode(const ParseBuffer *b);
+bool parse_mode_valid(const char *mode);
+ParseStatus parse_buffer_set_mode(ParseBuffer *b, const char *mode);
 const char *parse_buffer_path(const ParseBuffer *b);
 size_t parse_buffer_size(const ParseBuffer *b);
 bool parse_buffer_dirty(const ParseBuffer *b);

@@ -32,3 +32,17 @@ This experimental interface targets libtcc 0.9.27's two-argument relocation API.
 A successful `save-buffer` invokes the selected command synchronously with the saved path. The path may be relative. Failed writes skip the callback. There is one callback per editor. Calling `after-save!` again replaces the selection, and `(after-save! #f)` clears it. Register the command first. Use a Scheme function that calls several procedures if you want multiple actions.
 
 Recursive saves from a callback are rejected. If a callback fails, the file has already been saved and Parse displays a separate warning. Any buffer edits made by the callback are new unsaved edits. Hooks are for trusted code and run on the editor thread.
+
+## Language modes
+
+The status line shows the active buffer mode. Parse recognizes C (.c and .h), Scheme (.scm and .s7), Python (.py), shell (.sh), Markdown (.md) and TOML (.toml). Other files start in text mode. Generated buffers use special mode. Detection uses lowercase filename extensions. All panes showing one buffer share its mode.
+
+Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A custom mode name can contain up to 64 lowercase ASCII letters, digits and hyphens. Changing mode leaves document contents and the modified flag alone.
+
+```scheme
+(define-mode-key! 'scheme "C-c e" 'eval-buffer)
+(define-mode-key! 'c "C-c e" 'select-syntax-node)
+(get-option 'mode)
+```
+
+The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C uses Tree-sitter for syntax and selection. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.

@@ -13,7 +13,7 @@ struct ParseBuffer {
     size_t cap, lo, hi;
     size_t *lines;
     size_t line_count, line_cap;
-    ParseString path, name;
+    ParseString path, name, mode;
     bool generated, typing;
     bool crlf, bom;
     Edit *history;
@@ -40,6 +40,35 @@ uint64_t parse_buffer_revision(const ParseBuffer *b) { return b->revision; }
 bool parse_buffer_dirty(const ParseBuffer *b) { return b->state != b->saved; }
 bool parse_buffer_crlf(const ParseBuffer *b) { return b->crlf; }
 const char *parse_buffer_path(const ParseBuffer *b) { return b->path.data ? b->path.data : ""; }
+bool parse_mode_valid(const char *mode) {
+    return mode && *mode && strlen(mode) <= 64 &&
+           strspn(mode, "abcdefghijklmnopqrstuvwxyz0123456789-") == strlen(mode);
+}
+ParseStatus parse_buffer_set_mode(ParseBuffer *b, const char *mode) {
+    if (!b || !parse_mode_valid(mode))
+        return PARSE_INVALID;
+    if (!strcmp(mode, "auto")) {
+        parse_string_destroy(&b->mode);
+        return PARSE_OK;
+    }
+    return parse_string_set(&b->mode, mode, strlen(mode));
+}
+const char *parse_buffer_mode(const ParseBuffer *b) {
+    if (b->mode.len)
+        return b->mode.data;
+    if (b->generated)
+        return "special";
+    const char *ext = strrchr(parse_buffer_path(b), '.');
+    if (ext) {
+        static const char *const modes[][2] = {
+            {".c", "c"},       {".h", "c"},      {".scm", "scheme"}, {".s7", "scheme"},
+            {".py", "python"}, {".sh", "shell"}, {".toml", "toml"},  {".md", "markdown"}};
+        for (size_t i = 0; i < sizeof modes / sizeof *modes; i++)
+            if (!strcmp(ext, modes[i][0]))
+                return modes[i][1];
+    }
+    return "text";
+}
 char parse_buffer_byte(const ParseBuffer *b, size_t at) {
     if (at >= size(b))
         return 0;
@@ -83,6 +112,7 @@ static void destroy_fields(ParseBuffer *b) {
     parse_free(b->lines);
     parse_string_destroy(&b->path);
     parse_string_destroy(&b->name);
+    parse_string_destroy(&b->mode);
 }
 ParseBuffer *parse_buffer_create(void) {
     ParseBuffer *b = parse_alloc(sizeof *b);

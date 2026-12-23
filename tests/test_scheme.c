@@ -45,6 +45,18 @@ int main(void) {
           !strcmp(out.data, "\"scheme-save.txt\""));
     CHECK(parse_read_file("scheme-save.txt", &out) == PARSE_OK && !strcmp(out.data, "hi!"));
     CHECK(parse_scheme_eval(&e, "(after-save! #f)", &out) == PARSE_OK && !e.after_save.len);
+    CHECK(parse_scheme_eval(&e,
+                            "(set-option! 'mode 'scheme) (define-mode-key! 'scheme \"C-j\" 'greet) "
+                            "(get-option 'mode)",
+                            &out) == PARSE_OK &&
+          !strcmp(out.data, "\"scheme\""));
+    const char *command = NULL;
+    bool handled = false;
+    CHECK(parse_editor_key(&e, "C-j", &handled, &command) == PARSE_OK && handled &&
+          !strcmp(command, "greet"));
+    CHECK(parse_editor_new(&e, NULL) == PARSE_OK);
+    CHECK(!strcmp(parse_buffer_mode(parse_editor_view(&e)->buffer), "text"));
+    CHECK(parse_editor_key(&e, "C-j", &handled, &command) == PARSE_OK && !handled && !command);
     remove("scheme-save.txt");
     parse_string_destroy(&out);
     parse_scheme_destroy(&e);

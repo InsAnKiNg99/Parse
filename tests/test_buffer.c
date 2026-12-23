@@ -76,6 +76,14 @@ int main(void) {
     parse_alloc_fail_after(SIZE_MAX);
     CHECK(parse_buffer_size(b) == 28 && parse_buffer_undo(b, NULL) == PARSE_OK);
     CHECK(parse_buffer_size(b) == 13 && !parse_buffer_dirty(b));
+    CHECK(!strcmp(parse_buffer_mode(b), "text"));
+    CHECK(parse_buffer_save(b, "mode-test.py") == PARSE_OK);
+    CHECK(!strcmp(parse_buffer_mode(b), "python"));
+    CHECK(parse_buffer_set_mode(b, "example-mode") == PARSE_OK);
+    CHECK(parse_buffer_set_mode(b, "bad name") == PARSE_INVALID);
+    CHECK(!strcmp(parse_buffer_mode(b), "example-mode") && !parse_buffer_dirty(b));
+    CHECK(parse_buffer_set_mode(b, "auto") == PARSE_OK && !strcmp(parse_buffer_mode(b), "python"));
+    remove("mode-test.py");
     remove("parse-buffer-test.txt");
     parse_string_destroy(&s);
     parse_buffer_destroy(b);

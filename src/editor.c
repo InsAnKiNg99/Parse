@@ -23,6 +23,8 @@ const char *const parse_color_names[PARSE_COLOR_COUNT] = {
 ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *s) {
     if (!name || !s)
         return PARSE_INVALID;
+    if (!strcmp(name, "mode"))
+        return parse_buffer_set_mode(buf(e), s);
     if (!strncmp(name, "color-", 6)) {
         for (int i = 0; i < PARSE_COLOR_COUNT; i++) {
             if (strcmp(name + 6, parse_color_names[i]))
@@ -63,7 +65,9 @@ ParseStatus parse_editor_get_option(const ParseEditor *e, const char *name, Pars
         return PARSE_INVALID;
     char value[32];
     const char *s = NULL;
-    if (!strcmp(name, "font-size")) {
+    if (!strcmp(name, "mode"))
+        s = parse_buffer_mode(e->views[e->active].buffer);
+    else if (!strcmp(name, "font-size")) {
         snprintf(value, sizeof value, "%d", e->font_size);
         s = value;
     } else if (!strcmp(name, "line-numbers"))
@@ -354,6 +358,12 @@ static ParseStatus cmd_numbers(ParseEditor *e, const char *a) {
     e->numbers = (ParseLineNumbers)((e->numbers + 1) % 3);
     return PARSE_OK;
 }
+static ParseStatus cmd_mode(ParseEditor *e, const char *arg) {
+    ParseStatus r = arg && *arg ? parse_editor_option(e, "mode", arg) : PARSE_OK;
+    if (!r)
+        parse_editor_message(e, parse_buffer_mode(buf(e)));
+    return r;
+}
 static ParseStatus cmd_theme(ParseEditor *e, const char *a) {
     if (a && *a)
         return parse_editor_option(e, "theme", a);
@@ -429,6 +439,7 @@ static const ParseCommand builtins[] = {
     {"redo", "Redo last edit", cmd_redo},
     {"search", "Search literal UTF-8 text", cmd_find},
     {"line-numbers", "Cycle or set off/absolute/relative", cmd_numbers},
+    {"mode", "Show or set the current buffer mode, or use auto to follow its path", cmd_mode},
     {"theme", "Toggle or set dark/light", cmd_theme},
     {"quit", "Exit when buffers are saved", cmd_quit},
     {"insert-text", "Insert an argument string", cmd_insert},
@@ -466,22 +477,31 @@ ParseStatus parse_editor_command(ParseEditor *e, const char *name, const char *a
     return PARSE_NOTFOUND;
 }
 ParseStatus parse_editor_bind(ParseEditor *e, const char *seq, const char *cmd) {
-    if (!seq || !*seq || !cmd || !*cmd)
+    return parse_editor_bind_mode(e, NULL, seq, cmd);
+}
+ParseStatus parse_editor_bind_mode(ParseEditor *e, const char *mode, const char *seq,
+                                   const char *cmd) {
+    if ((mode && (!parse_mode_valid(mode) || !strcmp(mode, "auto"))) || !seq || !*seq || !cmd ||
+        !*cmd)
         return PARSE_INVALID;
     for (size_t i = 0; i < e->bindings.len; i++) {
         ParseBinding *b = parse_vector_at(&e->bindings, i);
-        if (!strcmp(b->sequence.data, seq))
+        if (!strcmp(b->sequence.data, seq) &&
+            !strcmp(b->mode.data ? b->mode.data : "", mode ? mode : ""))
             return parse_string_set(&b->command, cmd, strlen(cmd));
     }
     ParseBinding b = {0};
     ParseStatus r = parse_string_append(&b.sequence, seq, strlen(seq));
     if (!r)
         r = parse_string_append(&b.command, cmd, strlen(cmd));
+    if (!r && mode)
+        r = parse_string_set(&b.mode, mode, strlen(mode));
     if (!r)
         r = parse_vector_push(&e->bindings, &b);
     if (r) {
         parse_string_destroy(&b.sequence);
         parse_string_destroy(&b.command);
+        parse_string_destroy(&b.mode);
     }
     return r;
 }
@@ -496,22 +516,29 @@ ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, con
     ParseStatus r = parse_string_append(&e->pending_keys, key, strlen(key));
     if (r)
         return r;
-    bool prefix = false;
-    for (size_t i = 0; i < e->bindings.len; i++) {
-        ParseBinding *b = parse_vector_at(&e->bindings, i);
-        if (!strcmp(b->sequence.data, e->pending_keys.data)) {
+    const char *mode = parse_buffer_mode(buf(e));
+    /* Resolve the active keymap first, including local prefixes of global commands. */
+    for (int local = 1; local >= 0; local--) {
+        bool prefix = false;
+        for (size_t i = 0; i < e->bindings.len; i++) {
+            ParseBinding *b = parse_vector_at(&e->bindings, i);
+            if (local ? (!b->mode.len || strcmp(mode, b->mode.data)) : b->mode.len != 0)
+                continue;
+            if (!strcmp(b->sequence.data, e->pending_keys.data)) {
+                *handled = true;
+                *cmd = b->command.data;
+                parse_string_destroy(&e->pending_keys);
+                return PARSE_OK;
+            }
+            if (b->sequence.len > e->pending_keys.len &&
+                b->sequence.data[e->pending_keys.len] == ' ' &&
+                !strncmp(b->sequence.data, e->pending_keys.data, e->pending_keys.len))
+                prefix = true;
+        }
+        if (prefix) {
             *handled = true;
-            *cmd = b->command.data;
-            parse_string_destroy(&e->pending_keys);
             return PARSE_OK;
         }
-        if (!strncmp(b->sequence.data, e->pending_keys.data, e->pending_keys.len) &&
-            b->sequence.len > e->pending_keys.len && b->sequence.data[e->pending_keys.len] == ' ')
-            prefix = true;
-    }
-    if (prefix) {
-        *handled = true;
-        return PARSE_OK;
     }
     *handled = strchr(e->pending_keys.data, ' ') != NULL;
     parse_string_destroy(&e->pending_keys);
@@ -567,6 +594,7 @@ void parse_editor_destroy(ParseEditor *e) {
         ParseBinding *b = parse_vector_at(&e->bindings, i);
         parse_string_destroy(&b->sequence);
         parse_string_destroy(&b->command);
+        parse_string_destroy(&b->mode);
     }
     parse_vector_destroy(&e->buffers);
     parse_vector_destroy(&e->commands);

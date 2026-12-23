@@ -22,7 +22,7 @@ typedef struct {
     ParseCommandFn fn;
 } ParseCommand;
 typedef struct {
-    ParseString sequence, command;
+    ParseString sequence, command, mode;
 } ParseBinding;
 struct ParseEditor {
     ParseVector buffers, commands, bindings;
@@ -57,6 +57,8 @@ void parse_editor_line_move(ParseEditor *e, int delta);
 ParseStatus parse_editor_command(ParseEditor *e, const char *name, const char *arg);
 ParseStatus parse_editor_register(ParseEditor *e, const ParseCommand *command);
 ParseStatus parse_editor_bind(ParseEditor *e, const char *sequence, const char *command);
+ParseStatus parse_editor_bind_mode(ParseEditor *e, const char *mode, const char *sequence,
+                                   const char *command);
 ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, const char **command);
 ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *value);
 ParseStatus parse_editor_get_option(const ParseEditor *e, const char *name, ParseString *out);

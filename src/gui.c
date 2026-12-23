@@ -207,8 +207,7 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     if (v->top_line >= parse_buffer_line_count(b))
         v->top_line = parse_buffer_line_count(b) - 1;
 #ifdef PARSE_HAVE_SYNTAX
-    const char *ext = strrchr(parse_buffer_path(b), '.');
-    bool colored = ext && (!strcmp(ext, ".c") || !strcmp(ext, ".h"));
+    bool colored = !strcmp(parse_buffer_mode(b), "c");
     if (colored) {
         if (!g->syntax)
             g->syntax = parse_syntax_create();
@@ -288,9 +287,9 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     float status_y = r.y + r.h - g->row_h;
     fill(g, (SDL_FRect){r.x, status_y, r.w, g->row_h}, idx == e->active ? 5 : 1);
     char status[512];
-    snprintf(status, sizeof status, " %s%s   %zu:%zu   UTF-8", parse_buffer_dirty(b) ? "* " : "",
-             basename_parse(parse_buffer_name(b)), line + 1,
-             v->cursor - parse_buffer_line_start(b, line) + 1);
+    snprintf(status, sizeof status, " %s%s   %zu:%zu   %s  UTF-8",
+             parse_buffer_dirty(b) ? "* " : "", basename_parse(parse_buffer_name(b)), line + 1,
+             v->cursor - parse_buffer_line_start(b, line) + 1, parse_buffer_mode(b));
     SDL_Rect status_clip = {(int)r.x, (int)status_y, (int)r.w, (int)g->row_h};
     SDL_SetRenderClipRect(g->renderer, &status_clip);
     label(g, r.x + 2, status_y, status, 2);
@@ -796,20 +795,25 @@ static void run(Gui *g, const char *cmd, const char *arg) {
             tcc = "tcc";
         const char *args[6] = {tcc, NULL, NULL, NULL, NULL, NULL};
         if (!strcmp(cmd, "run-buffer")) {
-            const char *ext = strrchr(path, '.');
-            if (ext && !strcmp(ext, ".scm")) {
+            const char *mode = parse_buffer_mode(b);
+            if (!strcmp(mode, "scheme")) {
                 run(g, "eval-buffer", NULL);
                 return;
             }
-            if (ext && !strcmp(ext, ".py")) {
+            if (!strcmp(mode, "python")) {
                 args[0] = "python3";
-                args[1] = path;
-            } else if (ext && !strcmp(ext, ".sh")) {
+                args[1] = "--";
+                args[2] = path;
+            } else if (!strcmp(mode, "shell")) {
                 args[0] = "sh";
-                args[1] = path;
-            } else {
+                args[1] = "--";
+                args[2] = path;
+            } else if (!strcmp(mode, "c")) {
                 args[1] = "-run";
                 args[2] = path;
+            } else {
+                parse_editor_message(g->e, "No runner for this mode. Use M-x mode or run-command.");
+                return;
             }
         } else {
             if (!arg || !*arg) {
@@ -834,6 +838,10 @@ static void run(Gui *g, const char *cmd, const char *arg) {
 #ifdef PARSE_HAVE_SYNTAX
     if (!strcmp(cmd, "syntax-node-at") || !strcmp(cmd, "select-syntax-node")) {
         ParseView *v = parse_editor_view(g->e);
+        if (strcmp(parse_buffer_mode(v->buffer), "c")) {
+            parse_editor_message(g->e, "Tree-sitter commands require C mode. Use M-x mode c.");
+            return;
+        }
         if (!g->syntax)
             g->syntax = parse_syntax_create();
         ParseString type = {0};

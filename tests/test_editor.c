@@ -49,6 +49,14 @@ int main(void) {
           e.numbers == PARSE_NUMBERS_RELATIVE);
     CHECK(parse_editor_option(&e, "font-size", "100") == PARSE_INVALID);
     CHECK(parse_editor_close_view(&e) == PARSE_OK && e.view_count == 1);
+    CHECK(parse_editor_bind(&e, "C-j", "save-buffer") == PARSE_OK);
+    CHECK(parse_editor_bind_mode(&e, "scheme", "C-j e", "eval-buffer") == PARSE_OK);
+    CHECK(parse_editor_command(&e, "mode", "scheme") == PARSE_OK);
+    CHECK(parse_editor_key(&e, "C-j", &handled, &cmd) == PARSE_OK && handled && !cmd);
+    CHECK(parse_editor_key(&e, "e", &handled, &cmd) == PARSE_OK && !strcmp(cmd, "eval-buffer"));
+    CHECK(parse_editor_command(&e, "mode", "auto") == PARSE_OK);
+    CHECK(parse_editor_key(&e, "C-j", &handled, &cmd) == PARSE_OK && !strcmp(cmd, "save-buffer"));
+    CHECK(parse_editor_bind_mode(&e, "auto", "C-j", "save-buffer") == PARSE_INVALID);
     ParseString option = {0};
     CHECK(parse_editor_get_option(&e, "line-numbers", &option) == PARSE_OK &&
           !strcmp(option.data, "relative"));
