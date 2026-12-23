@@ -68,7 +68,8 @@ def assemble(stage, output, runtime, include_packages):
             if cert.is_file():
                 shutil.copy2(cert, binary / "curl-ca-bundle.crt")
         (bundle / "runtime.json").write_text(json.dumps(hashes, indent=2), encoding="utf-8")
-        launcher = '@echo off\r\nsetlocal\r\n'
+        launcher = '@echo off\r\nsetlocal DisableDelayedExpansion\r\n'
+        launcher += 'if not defined PARSE_SDK set "PARSE_SDK=%~dp0include"\r\n'
         if (binary / "curl-ca-bundle.crt").exists():
             launcher += 'set "PARSE_REPO_CA=%~dp0bin\\curl-ca-bundle.crt"\r\n'
         launcher += '"%~dp0bin\\parse.exe" --portable %*\r\n'

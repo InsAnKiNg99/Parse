@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-dev
+## 0.1.0-alpha.1
 
 - C17 foundation, checked allocation, CMake presets and tests.
 - Native SDL3/s7/Tree-sitter editing prototype with split views and command palette.
@@ -17,3 +17,4 @@
 - Preserve Unicode command-line file paths on Windows and test multilingual saves on both systems.
 - Build reduced private package libraries for the Windows development artifact and check the complete portable size in CI.
 - Navigate compiler output with next-error and previous-error, and reuse the directory listing across refreshes and parent navigation.
+- Package a Windows portable ZIP, verify its extracted launcher, settings, multilingual saves and signed HTTPS package transactions, and publish checksums with the Linux and Windows archives.

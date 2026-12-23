@@ -11,7 +11,7 @@
 #endif
 #include <string.h>
 static void usage(void) {
-    puts("Parse 0.1.0-dev\nUsage: parse [--software] [--portable] [--config settings.toml] [--init "
+    puts("Parse 0.1.0-alpha.1\nUsage: parse [--software] [--portable] [--config settings.toml] [--init "
          "trusted.scm] "
          "[file ...]\n       parse "
          "--eval '(+ 1 2)' | --package-plan INDEX NAME | --diagnostics | --version | --help");
@@ -31,10 +31,10 @@ static int run_editor(int argc, char **argv) {
             usage();
             headless = true;
         } else if (!strcmp(a, "--version")) {
-            puts("Parse 0.1.0-dev");
+            puts("Parse 0.1.0-alpha.1");
             headless = true;
         } else if (!strcmp(a, "--diagnostics")) {
-            printf("Parse 0.1.0-dev\nC17 core: enabled\nUnicode: utf8proc\n");
+            printf("Parse 0.1.0-alpha.1\nC17 core: enabled\nUnicode: utf8proc\n");
 #ifdef PARSE_HAVE_SCHEME
             puts("s7 Scheme: enabled");
 #else

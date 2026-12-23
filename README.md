@@ -2,7 +2,7 @@
 
 A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 
-**Status: 0.1.0-dev — an experimental development build, not a stable release.** Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+**0.1.0-alpha.1 is an experimental preview.** Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
 
@@ -22,9 +22,17 @@ A keyboard-driven native text editor in C17, programmable through s7 Scheme.
 
 Complex text layout, interactive GPU testing and production packaging are still in development. See [development status](docs/status.md).
 
+## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.0-alpha.1)
+
+- **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
+- **Linux x86-64** — Install the Debian 13 dependencies below, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
+- Verify your archive against the release's `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. These preview binaries are unsigned. The separate Windows runtime source archive is for developers.
+
+Press Alt+X and enter `customize`. Use `save-settings` to persist preferences in `bin/parse.toml`. External compilers and script interpreters are separate.
+
 ## Development downloads
 
-Open [GitHub Actions](https://github.com/InsAnKiNg99/Parse/actions), select a successful build and download its platform artifact. Use a signed-in GitHub account. These experimental archives use system libraries, so install the dependencies below. They include the editor, package helper, headers, examples, documentation and license notices.
+Open [GitHub Actions](https://github.com/InsAnKiNg99/Parse/actions), select a successful build and download its platform artifact. Use a signed-in GitHub account. The Windows portable artifact wraps the verified ZIP in an Actions download. The Windows UCRT64 development archive and Linux archive use system libraries. They include the editor, package helper, headers, examples, documentation and license notices.
 
 - Windows x86-64 users can extract `parse-windows-ucrt64` and run `./bin/parse.exe --portable` in an MSYS2 UCRT64 shell after installing the runtime packages with `pacman -S --needed mingw-w64-ucrt-x86_64-{sdl3,sdl3-ttf,libsodium,libarchive,curl}`.
 - Debian 13 x86-64 users can unzip the Linux artifact, extract its tar.gz file with `tar xzf parse-linux-x86_64.tar.gz` in a fresh directory and run `./bin/parse --portable`. The Debian dependencies in the build instructions include the required runtime libraries.
@@ -173,7 +181,7 @@ Or use `M-x package-plan examples/index.toml|example-theme`. For installation, s
 
 Original Parse code: MIT. Vendored dependencies retain their original licenses; see THIRD_PARTY_NOTICES.md.
 
-## Make a portable Windows copy
+## Assemble a Windows copy from the development archive
 
 Extract the Windows development artifact. Open an MSYS2 UCRT64 shell in the extracted folder and run the commands below. The helper uses the DLLs installed on your machine and creates a new directory. Leave out `--with-packages` for an editor-only copy.
 
@@ -182,4 +190,4 @@ pacman -S --needed mingw-w64-ucrt-x86_64-{binutils,python,sdl3,sdl3-ttf,libsodiu
 python share/parse/tools/portable_windows.py . ../ParsePortable --runtime "$(cygpath -w /ucrt64/bin)" --with-packages
 ```
 
-Copy the resulting directory to a writable location and launch `Parse.cmd`. The builder follows DLL imports, records hashes in `runtime.json` and runs a software-renderer smoke test with only Windows system directories on PATH. The editor and helper use the DLLs beside them. External compilers, Python and shell interpreters for user scripts remain separate. This is a local assembly tool for personal use. The GitHub artifact excludes system DLLs. Review the applicable notices and source requirements before redistributing a copy containing those DLLs.
+Copy the resulting directory to a writable location and launch `Parse.cmd`. The builder follows DLL imports, records hashes in `runtime.json` and runs a software-renderer smoke test with only Windows system directories on PATH. The editor and helper use the DLLs beside them. External compilers, Python and shell interpreters for user scripts remain separate. This is a local assembly tool for personal use. The UCRT64 development artifact excludes the MSYS2 runtime dependencies. Review the applicable notices and source requirements before redistributing a copy containing those DLLs.

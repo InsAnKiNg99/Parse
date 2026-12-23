@@ -60,6 +60,7 @@ jobs:
       - shell: msys2 {0}
         run: |
           set -e
+          bash -n tools/windows_notices.sh
           bash tools/windows_runtime.sh
           prefix="$PWD/build/package-runtime/prefix"
           cmake --preset size -DCMAKE_PREFIX_PATH="$(cygpath -m "$prefix")"
@@ -74,9 +75,91 @@ jobs:
           stage/bin/parse-pkg.exe --help
           python -B tools/portable_windows.py stage "Portable Base" --runtime "$(cygpath -w /ucrt64/bin)"
           python -B tools/portable_windows.py stage "Portable Full" --runtime "$(cygpath -w /ucrt64/bin)" --with-packages
-          python -c 'from pathlib import Path; n=sum(p.stat().st_size for p in Path("Portable Full").rglob("*") if p.is_file()); assert n <= 25000000, n'
+          bash tools/windows_notices.sh "Portable Full" runtime-sources
+          python -B tools/verify_portable.py "Portable Full" parse-windows-x86_64-portable.zip
+          python -m zipfile -c parse-windows-runtime-sources.zip runtime-sources
+      - name: Sample the full Windows idle working set
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:SDL_VIDEODRIVER = "dummy"
+          $exe = (Resolve-Path "Portable Full/bin/parse.exe").Path
+          $app = Start-Process -FilePath $exe -ArgumentList '--portable','--software' -PassThru
+          try {
+            $samples = 1..5 | ForEach-Object {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Editor exited during idle test" }
+              [long]$app.WorkingSet64
+            }
+            $median = ($samples | Sort-Object)[2]
+            Write-Host "Windows median idle working set (dummy software) $median bytes"
+          } finally {
+            if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
+            $app.Dispose()
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parse-windows-portable
+          path: parse-windows-x86_64-portable.zip
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parse-windows-runtime-sources
+          path: parse-windows-runtime-sources.zip
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: parse-windows-ucrt64
           path: stage/
           if-no-files-found: error
+  prerelease:
+    needs: [linux, windows]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'InsAnKiNg99/Parse' &&
+      github.event.head_commit.message == 'Release Parse v0.1.0-alpha.1'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: parse-linux-x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: parse-windows-portable
+      - uses: actions/download-artifact@v4
+        with:
+          name: parse-windows-runtime-sources
+      - name: Check archives and publish the tested revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v0.1.0-alpha.1
+          assets=(parse-linux-x86_64.tar.gz parse-windows-x86_64-portable.zip parse-windows-runtime-sources.zip)
+          tar -tzf "${assets[0]}" > /dev/null
+          unzip -tq "${assets[1]}"
+          unzip -tq "${assets[2]}"
+          sha256sum "${assets[@]}" | tee SHA256SUMS
+          cat > notes.md <<'NOTES'
+          An early preview of Parse, a programmable desktop text editor in C17 with SDL3, s7 Scheme, C syntax trees, split panes and signed packages.
+
+          **Windows x86-64** — Download **parse-windows-x86_64-portable.zip**, extract the entire folder to a writable location and open **Parse.cmd**. All required non-system DLLs are included. Settings are saved in bin/parse.toml with Alt+X followed by save-settings. For software rendering run Parse.cmd --software.
+
+          **Linux x86-64** — Extract **parse-linux-x86_64.tar.gz** in a new directory and run ./bin/parse --portable. The Debian 13 build uses system SDL3, SDL3_ttf, libarchive, libsodium and libcurl. See the README for dependencies.
+
+          **Getting started** — Use Alt+X to find commands, Ctrl+X then Ctrl+F to open a file, and Ctrl+X then Ctrl+S to save. The runtime source ZIP is a companion for developers. SHA256SUMS covers all three downloads.
+
+          **Alpha limitations** — The binaries are unsigned. Native GPU, IME and complex text layout need further desktop testing. Compilers, libtcc and external script interpreters are separate. Only load trusted code. Emacs Lisp packages require manual ports.
+          NOTES
+          echo "" >> notes.md
+          echo "[Build and verification logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease \
+            --title "Parse 0.1.0 Alpha 1" --notes-file notes.md "${assets[@]}" SHA256SUMS
+          gh release view "$tag" --json url,isDraft,isPrerelease,assets

@@ -1,11 +1,15 @@
 """Test Windows runtime dependency resolution on every build host."""
+import hashlib
+import json
 from pathlib import Path
+import zipfile
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from portable_windows import dependencies
+from verify_portable import package, validate
 
 
 class RuntimeTests(unittest.TestCase):
@@ -32,6 +36,37 @@ class RuntimeTests(unittest.TestCase):
             found = dependencies([Path("app.exe")], runtime, Path(folder),
                                  lambda p: ["curl.dll"] if p.suffix == ".exe" else [], private)
             self.assertEqual(found["curl.dll"], private / "curl.dll")
+
+    def test_release_integrity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "bundle"
+            for name in ("Parse.cmd", "bin/parse.exe", "bin/parse-pkg.exe", "bin/a.dll",
+                         "share/parse/LICENSE", "include/parse/extension.h",
+                         "share/parse/runtime/curl.txt", "share/parse/runtime/libarchive.txt",
+                         "share/parse/runtime/providers.txt"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            (root / "runtime.json").write_text(json.dumps({"a.dll": hashlib.sha256(b"").hexdigest()}))
+            destination = Path(temp) / "test.zip"
+            expected = package(root, destination)
+            with zipfile.ZipFile(destination) as archive:
+                archive.extractall(temp)
+            self.assertEqual(validate(Path(temp) / "Parse"), expected)
+            with self.assertRaises(FileExistsError):
+                package(root, destination)
+            extra = root / "bin/extra.dll"
+            extra.touch()
+            with self.assertRaises(ValueError):
+                validate(root)
+            extra.unlink()
+            (root / "bin/a.dll").write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                validate(root)
+            (root / "bin/a.dll").write_bytes(b"")
+            (root / "bin/parse-pkg.exe").unlink()
+            with self.assertRaises(ValueError):
+                validate(root)
 
     def test_invalid_dependency(self):
         with tempfile.TemporaryDirectory() as folder:

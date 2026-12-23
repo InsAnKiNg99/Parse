@@ -66,6 +66,10 @@ def test(root, tool, openssl, url=None, cert=None):
     env = dict(os.environ, PARSE_REPO_KEY=der[-32:].hex(),
                PARSE_PACKAGE_DIR=str(store), PARSE_REPOSITORY=str(repo))
 
+    # Keep OpenSSL available to the fixture but isolate the packaged helper.
+    if "PARSE_TEST_TOOL_PATH" in os.environ:
+        env["PATH"] = os.environ["PARSE_TEST_TOOL_PATH"]
+
     def run(*args, fail=False):
         before = lock.read_bytes() if lock.exists() else None
         result = subprocess.run([tool, *args], env=env, capture_output=True, timeout=10)

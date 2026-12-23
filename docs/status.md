@@ -1,4 +1,4 @@
-# Implementation status — 0.1.0-dev
+# Implementation status — 0.1.0-alpha.1
 
 | Phase | Status |
 |---|---|
@@ -9,7 +9,7 @@
 | 6 Development services | C grammar, incremental parser, syntax highlighting and node selection; asynchronous SDL subprocess capture; TinyCC and dynamic libtcc 0.9.27 trusted extensions. Compiler diagnostic navigation supports GCC, Clang and MSVC formats. Additional Tree-sitter grammars are pending. |
 | 7 Dired/customization | Directory entry records, open, bounded recursive copy, rename, move, creation and nonrecursive deletion, portable settings, keyboard customization and color overrides. No trash integration or persistent sessions. |
 | 8 Packages | Signed static index, local and HTTPS transports, bounded dependency resolution, verified ZIPs, source preview, install, update, removal and offline rollback. Tests cover signed local folders and a private loopback HTTPS server. Public distribution, key rotation and cache cleanup remain unverified or pending. No direct Emacs package compatibility. |
-| 9 Optimization/distribution | Size and release presets, smoke tests, CI development archives and [Linux baselines](performance.md). Windows CI exercises portable assembly and software rendering. Interactive hardware rendering remains unverified. Windows CI checks the full package-enabled folder against the 25 MB target using reduced package dependencies. See [measurements](performance.md). No production installers. |
+| 9 Optimization/distribution | Size and release presets, smoke tests, CI development archives and [Linux baselines](performance.md). Windows CI assembles a portable ZIP and checks the extracted launcher, multilingual saves and signed package transactions under a restricted PATH. Interactive hardware rendering remains unverified. Windows CI checks the full package-enabled folder against the 25 MB target using reduced package dependencies. See [measurements](performance.md). Alpha archives only. No signed production installers. |
 
 ## Deliberate limitations
 

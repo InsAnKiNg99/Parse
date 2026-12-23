@@ -26,10 +26,12 @@ Timings are medians of five runs per build. The benchmark inserts a synthetic AS
 
 ## Portable Windows measurements
 
-In [CI run 51252350583](https://github.com/InsAnKiNg99/Parse/actions/runs/51252350583), Windows UCRT64 launched the editor with only Windows system directories on PATH. The base folder included 17 DLLs and measured 16,969,457 bytes. The optional package-enabled build included 35 DLLs and measured 32,693,213 bytes. The editor-only variant met the 25 MB target. The full folder exceeded it by about 7.7 MB. GitHub downloads contain the assembly script and require MSYS2 for local assembly. Neither number includes external developer tools such as compilers.
+In [CI run 51252350583](https://github.com/InsAnKiNg99/Parse/actions/runs/51252350583), Windows UCRT64 launched the editor with only Windows system directories on PATH. The base folder included 17 DLLs and measured 16,969,457 bytes. The optional package-enabled build included 35 DLLs and measured 32,693,213 bytes. The editor-only variant met the 25 MB target. The full folder exceeded it by about 7.7 MB. That development artifact required MSYS2 for local assembly. Neither number includes external developer tools such as compilers.
 
 ## Graphics checks
 
 With Mesa EGL and OpenGL installed on Linux, configure with `cmake --preset debug -DPARSE_OPENGL_TEST=ON` and run `ctest --preset debug -R gui_` after building. Both tests check the selected SDL backend and read pixels from the first frame. The offscreen test forces software Mesa to exercise the OpenGL path. Physical GPU performance, native IME candidate placement and interactive desktop support still need hardware testing.
 
 The later Windows workflow builds reduced libcurl and libarchive DLLs with the source checksums in `tools/windows_runtime.sh`. Curl uses Windows Schannel, and libarchive retains zlib for ZIP files. The workflow runs the signed repository tests with those DLLs and checks the complete assembled folder before uploading the development artifact. The earlier measurements above used the standard MSYS2 libraries.
+
+[CI run 51255160691](https://github.com/InsAnKiNg99/Parse/actions/runs/51255160691) measured 19,227,653 bytes with 21 DLLs after reducing the package libraries, before collecting extra runtime notices. The release workflow checks the extracted payload against 25,000,000 bytes including notices. The ZIP file size excludes the separate runtime source archive. Windows idle measurements report the median of five working-set samples at half-second intervals using SDL's dummy video driver and software renderer. These figures do not predict interactive GPU usage.
