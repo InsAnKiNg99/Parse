@@ -45,6 +45,9 @@ ParseStatus parse_editor_init(ParseEditor *e);
 void parse_editor_destroy(ParseEditor *e);
 ParseView *parse_editor_view(ParseEditor *e);
 ParseStatus parse_editor_new(ParseEditor *e, const char *path);
+/* Reuse an editor-owned, read-only output buffer across process runs. */
+ParseStatus parse_editor_output(ParseEditor *e, ParseBuffer **slot, const char *name,
+                                const char *text, size_t len);
 ParseStatus parse_editor_switch(ParseEditor *e, size_t index);
 ParseStatus parse_editor_split(ParseEditor *e, bool vertical);
 ParseStatus parse_editor_close_view(ParseEditor *e);

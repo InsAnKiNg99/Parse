@@ -76,7 +76,7 @@ def scenario(binary, root):
 (define-key! "F7" 'save-buffer)
 (define-key! "F8" 'quit)
 (define-key! "F9" 'undo)
-(define-key! "F10" 'redo)
+(define-key! "F3" 'redo)
 """, encoding="utf-8")
     source = root / "desktop test.txt"
     source.write_bytes(b"original\r\n")
@@ -84,7 +84,9 @@ def scenario(binary, root):
     env = dict(os.environ, SDL_VIDEODRIVER="windows" if os.name == "nt" else "x11",
                PARSE_SMOKE_SCREENSHOT=str(frame))
     if os.name == "nt":
-        env["PATH"] = os.pathsep.join([str(Path(env["SystemRoot"]) / "System32"), env["SystemRoot"]])
+        # os.environ is case-insensitive on Windows, an ordinary dict is not.
+        windows = Path(os.environ["SystemRoot"])
+        env["PATH"] = os.pathsep.join(map(str, (windows / "System32", windows)))
     args = [binary, "--portable", "--software", "--init", init, source]
     start = time.monotonic()
     with subprocess.Popen(args, cwd=root, env=env) as process:
@@ -96,14 +98,21 @@ def scenario(binary, root):
             elapsed = time.monotonic() - start
             time.sleep(0.2)
             press = (windows_keys if os.name == "nt" else linux_keys)(process.pid)
-            for number in (5, 6, 9, 10, 7):
-                press(number)
-                time.sleep(0.05)
 
             def saved():
                 return source.read_bytes() == "café 世界original\r\n".encode()
 
-            wait_for(process, saved)
+            def restored():
+                return source.read_bytes() == b"original\r\n"
+
+            for stage, keys, expected in (("edit", (5, 6, 7), saved),
+                                          ("undo", (9, 7), restored),
+                                          ("redo", (3, 7), saved)):
+                for number in keys:
+                    press(number)
+                    time.sleep(0.06)
+                wait_for(process, expected)
+                print(f"Desktop {stage} verified on disk")
             press(8)
             if process.wait(timeout=10):
                 raise RuntimeError("Unclean shutdown")

@@ -37,7 +37,9 @@ typedef struct {
     SDL_Renderer *renderer;
     Prompt prompt;
     ParseJob job;
-    bool package_job;
+    bool package_job, showing_source;
+    ParseBuffer *packages;
+    uint64_t preview_id;
     ParseNative native;
     ParseDirectory directory;
     ParseBuffer *settings, *compilation;
@@ -46,6 +48,7 @@ typedef struct {
     ParseSyntax *syntax;
 #endif
     ParseString input, preedit;
+    size_t preedit_start, preedit_end;
     Uint64 typed_at;
     int candidate;
     float char_w, row_h;
@@ -142,26 +145,39 @@ static void safe_display(ParseString *s) {
             s->data[i] = ' ';
 }
 static size_t min_size(size_t a, size_t b) { return a < b ? a : b; }
+static size_t text_offset(const ParseString *s, size_t at, Sint32 count) {
+    if (count < 0)
+        return s->len;
+    while (count-- && at < s->len) {
+        ++at;
+        while (at < s->len && ((unsigned char)s->data[at] & 0xc0u) == 0x80u)
+            ++at;
+    }
+    return at;
+}
 /* Preedit belongs to the input method. Only committed text changes a document. */
 static void caret(Gui *g, float x, float y) {
     float scale = (float)g->scale;
     SDL_Rect area = {(int)(x * scale), (int)(y * scale), 2, (int)(g->row_h * scale)};
-    SDL_SetTextInputArea(g->window, &area, 0);
     if (g->preedit.len) {
         float w = width(g, g->preedit.data, g->preedit.len);
         fill(g, (SDL_FRect){x, y, w + 2, g->row_h}, 1);
+        float first = width(g, g->preedit.data, g->preedit_start);
+        float last = width(g, g->preedit.data, g->preedit_end);
+        if (last > first)
+            fill(g, (SDL_FRect){x + first, y, last - first, g->row_h}, 5);
         label(g, x, y, g->preedit.data, 2);
         fill(g, (SDL_FRect){x, y + g->row_h - 2, w, 1}, 4);
-        x += w;
+        x += first;
+        area.x = (int)(x * scale);
     }
+    SDL_SetTextInputArea(g->window, &area, 0);
     fill(g, (SDL_FRect){x, y + 1, 1.5f, g->row_h - 2}, 4);
 }
-/* Skip by a bounded byte offset, then advance to the next UTF-8 boundary. */
+/* Avoid clipping a combining sequence or emoji at the viewport edge. */
 static size_t line_origin(ParseBuffer *b, size_t start, size_t end, size_t skip) {
     size_t at = start + min_size(skip, end - start);
-    while (at < end && ((unsigned char)parse_buffer_byte(b, at) & 0xc0u) == 0x80u)
-        at++;
-    return at;
+    return skip ? min_size(end, parse_buffer_snap(b, at, true)) : start;
 }
 static void follow_column(Gui *g, ParseView *v, size_t line, float available) {
     ParseBuffer *b = v->buffer;
@@ -243,9 +259,10 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
         if (l == line && v->cursor >= at && v->cursor - at > budget)
             budget = v->cursor - at;
         size_t visible = min_size(end - at, min_size(budget, 8192));
-        while (visible && at + visible < end &&
-               ((unsigned char)parse_buffer_byte(b, at + visible) & 0xc0u) == 0x80u)
-            visible--;
+        if (visible && at + visible < end) {
+            size_t boundary = parse_buffer_snap(b, at + visible, false);
+            visible = boundary > at ? boundary - at : 0;
+        }
         if (parse_buffer_copy(b, at, visible, &s) == PARSE_OK) {
             safe_display(&s);
             float x = r.x + gutter;
@@ -351,6 +368,7 @@ static const char *extra[] = {"execute-command",
                               "package-install",
                               "package-remove",
                               "package-show",
+                              "package-activate",
                               "package-list",
                               "package-update",
                               "package-rollback",
@@ -680,8 +698,11 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         }
         const char *args[] = {path, cmd + strlen("package-"), named ? arg : NULL, NULL};
         ParseStatus result = parse_job_start(&g->job, args);
-        if (!result)
+        if (!result) {
             g->package_job = true;
+            g->showing_source = !strcmp(cmd, "package-show");
+            g->preview_id = 0;
+        }
         report(g, result, "Package command started");
         return;
     }
@@ -783,8 +804,28 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         report(g, parse_job_start_command(&g->job, arg), "Process started");
         return;
     }
-    if (!strcmp(cmd, "eval-buffer")) {
+    bool activate = !strcmp(cmd, "package-activate");
+    if (activate || !strcmp(cmd, "eval-buffer")) {
 #ifdef PARSE_HAVE_SCHEME
+        ParseBuffer *current = parse_editor_view(g->e)->buffer;
+        if (activate) {
+            if (current != g->packages || !g->preview_id ||
+                parse_buffer_id(current) != g->preview_id) {
+                report(g, PARSE_OK, "Use package-show NAME and review the source first.");
+                return;
+            }
+            if (!arg || strcmp(arg, "yes")) {
+                report(g, PARSE_OK,
+                       "Trusted Scheme runs in-process. Use package-activate yes after review.");
+                return;
+            }
+            g->preview_id = 0;
+        } else if (parse_buffer_generated(current)) {
+            report(g, PARSE_OK,
+                   "Generated text cannot be evaluated. Review package-show then use "
+                   "package-activate yes.");
+            return;
+        }
         ParseString code = {0}, result = {0};
         ParseBuffer *b = parse_editor_view(g->e)->buffer;
         ParseStatus r = parse_buffer_copy(b, 0, parse_buffer_size(b), &code);
@@ -1151,6 +1192,10 @@ static void event(Gui *g, SDL_Event *ev) {
         const char *text = ev->edit.text ? ev->edit.text : "";
         if (parse_string_set(&g->preedit, text, strlen(text)))
             parse_string_destroy(&g->preedit);
+        g->preedit_start = text_offset(&g->preedit, 0, ev->edit.start);
+        g->preedit_end = ev->edit.length > 0
+                             ? text_offset(&g->preedit, g->preedit_start, ev->edit.length)
+                             : g->preedit_start;
         g->redraw = true;
         g->follow = true;
         break;
@@ -1299,13 +1344,17 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             key(&g, &split);
             if (e->view_count != before + 1 || parse_editor_close_view(e))
                 exit_code = 1;
-            SDL_Event compose = {.edit = {.type = SDL_EVENT_TEXT_EDITING, .text = "ni"}};
+            SDL_Event compose = {.edit = {.type = SDL_EVENT_TEXT_EDITING,
+                                          .text = "\xe4\xbd\xa0ni",
+                                          .start = 1,
+                                          .length = 1}};
             SDL_Event enter = {.key = {.type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN}};
             SDL_Event commit = {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = "\xe4\xbd\xa0"}};
             event(&g, &compose);
             event(&g, &enter);
             draw(&g);
-            if (!g.preedit.len || parse_buffer_dirty(doc) || parse_buffer_size(doc))
+            if (g.preedit_start != 3 || g.preedit_end != 4 || parse_buffer_dirty(doc) ||
+                parse_buffer_size(doc))
                 exit_code = 1;
             event(&g, &commit);
             if (g.preedit.len || parse_buffer_size(doc) != 3 ||
@@ -1334,6 +1383,23 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             if (view->left_byte)
                 exit_code = 1;
         }
+#if defined(PARSE_HAVE_SCHEME) && defined(PARSE_HAVE_PACKAGE_TOOL)
+        const char *sample = "(set-option! 'line-numbers 'relative)";
+        e->numbers = PARSE_NUMBERS_OFF;
+        if (parse_editor_output(e, &g.packages, "*packages*", sample, strlen(sample)))
+            exit_code = 1;
+        else {
+            run(&g, "package-activate", "yes");
+            g.preview_id = parse_buffer_id(g.packages);
+            run(&g, "eval-buffer", NULL);
+            run(&g, "package-activate", NULL);
+            if (e->numbers != PARSE_NUMBERS_OFF)
+                exit_code = 1;
+            run(&g, "package-activate", "yes");
+            if (e->numbers != PARSE_NUMBERS_RELATIVE || g.preview_id)
+                exit_code = 1;
+        }
+#endif
         ParseLineNumbers initial = e->numbers;
         bool light = e->light;
         int size = e->font_size;
@@ -1369,22 +1435,22 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
                 } else {
                     ParseStatus status = parse_job_output(&g.job, &output);
                     if (!status)
-                        status = parse_editor_new(e, NULL);
-                    if (!status)
                         status =
-                            parse_buffer_generate(parse_editor_view(e)->buffer,
-                                                  g.package_job ? "*packages*" : "*compilation*",
-                                                  output.data, output.len);
-                    if (!status && !g.package_job) {
-                        g.compilation = parse_editor_view(e)->buffer;
+                            parse_editor_output(e, g.package_job ? &g.packages : &g.compilation,
+                                                g.package_job ? "*packages*" : "*compilation*",
+                                                output.data, output.len);
+                    if (!status && !g.package_job)
                         g.diagnostic_line = SIZE_MAX;
-                    }
+                    if (!status && g.package_job && g.showing_source && !code && output.len &&
+                        output.len == g.job.bytes.len &&
+                        !memcmp(output.data, g.job.bytes.data, output.len))
+                        g.preview_id = parse_buffer_id(g.packages);
                     char msg[96];
                     snprintf(msg, sizeof msg, "Process exited: %d%s", code,
                              code && !g.package_job ? "   M-x next-error to visit source" : "");
                     report(&g, status, msg);
                 }
-                g.package_job = false;
+                g.package_job = g.showing_source = false;
                 parse_string_destroy(&output);
                 g.redraw = true;
             }

@@ -47,6 +47,12 @@ int main(void) {
     parse_buffer_destroy(b);
     b = parse_buffer_create();
     CHECK(parse_buffer_replace(b, 0, 0, "a\xcc\x81\r\n\xc3\xa9", 7) == PARSE_OK);
+    CHECK(parse_buffer_snap(b, 1, true) == 3 && parse_buffer_snap(b, 1, false) == 0);
+    CHECK(parse_buffer_snap(b, 2, true) == 3 && parse_buffer_snap(b, 2, false) == 0);
+    CHECK(parse_buffer_snap(b, 3, false) == 3 && parse_buffer_snap(b, 3, true) == 3);
+    CHECK(parse_buffer_snap(b, 4, true) == 5 && parse_buffer_snap(b, 4, false) == 3);
+    CHECK(parse_buffer_snap(b, 6, true) == 7 && parse_buffer_snap(b, 6, false) == 5);
+    CHECK(parse_buffer_snap(b, SIZE_MAX, true) == 7);
     CHECK(parse_buffer_next(b, 0) == 3);
     CHECK(parse_buffer_next(b, 3) == 5);
     CHECK(parse_buffer_prev(b, 5) == 3);

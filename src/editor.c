@@ -311,6 +311,35 @@ static void replace_views(ParseEditor *e, ParseBuffer *original, ParseBuffer *ne
         if (e->views[i].buffer == original)
             e->views[i] = (ParseView){.buffer = next};
 }
+ParseStatus parse_editor_output(ParseEditor *e, ParseBuffer **slot, const char *name,
+                                const char *text, size_t len) {
+    if (!e || !slot || !name || (!text && len))
+        return PARSE_INVALID;
+    ParseBuffer *target = *slot;
+    if (target) {
+        size_t i = 0;
+        while (i < e->buffers.len && *(ParseBuffer **)parse_vector_at(&e->buffers, i) != target)
+            ++i;
+        if (i == e->buffers.len || !parse_buffer_generated(target))
+            return PARSE_INVALID;
+    } else {
+        target = parse_buffer_create();
+        if (!target)
+            return PARSE_NOMEM;
+    }
+    ParseStatus r = parse_buffer_generate(target, name, text ? text : "", len);
+    if (!r && !*slot)
+        r = parse_vector_push(&e->buffers, &target);
+    if (r) {
+        if (!*slot)
+            parse_buffer_destroy(target);
+        return r;
+    }
+    *slot = target;
+    replace_views(e, target, target);
+    e->views[e->active] = (ParseView){.buffer = target};
+    return PARSE_OK;
+}
 static ParseStatus cmd_reload(ParseEditor *e, const char *arg) {
     (void)arg;
     ParseBuffer *b = buf(e);

@@ -481,6 +481,12 @@ size_t parse_buffer_prev(const ParseBuffer *b, size_t p) {
         p = size(b);
     if (!p)
         return 0;
+    if (p >= 2) {
+        unsigned char a = (unsigned char)parse_buffer_byte(b, p - 2);
+        unsigned char z = (unsigned char)parse_buffer_byte(b, p - 1);
+        if (a < 128 && z < 128 && !(a == '\r' && z == '\n'))
+            return p - 1;
+    }
     size_t line = parse_buffer_line_at(b, p);
     size_t i = parse_buffer_line_start(b, line);
     if (i == p && line)
@@ -492,6 +498,17 @@ size_t parse_buffer_prev(const ParseBuffer *b, size_t p) {
         i = n;
     }
     return 0;
+}
+size_t parse_buffer_snap(const ParseBuffer *b, size_t byte, bool forward) {
+    if (!byte || byte >= size(b))
+        return byte ? size(b) : 0;
+    unsigned char a = (unsigned char)parse_buffer_byte(b, byte - 1);
+    unsigned char z = (unsigned char)parse_buffer_byte(b, byte);
+    if (a < 128 && z < 128 && !(a == '\r' && z == '\n'))
+        return byte;
+    size_t start = parse_buffer_prev(b, byte);
+    size_t end = parse_buffer_next(b, start);
+    return forward || end == byte ? end : start;
 }
 size_t parse_buffer_find(const ParseBuffer *b, size_t start, const char *s, size_t n) {
     if (!s || !n || n > size(b) || start > size(b) - n)
