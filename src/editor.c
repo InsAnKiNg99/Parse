@@ -23,6 +23,12 @@ const char *const parse_color_names[PARSE_COLOR_COUNT] = {
 ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *s) {
     if (!name || !s)
         return PARSE_INVALID;
+    if (!strcmp(name, "keymap")) {
+        if (strcmp(s, "desktop") && strcmp(s, "emacs"))
+            return PARSE_INVALID;
+        e->desktop = !strcmp(s, "desktop");
+        return PARSE_OK;
+    }
     if (!strcmp(name, "mode"))
         return parse_buffer_set_mode(buf(e), s);
     if (!strncmp(name, "color-", 6)) {
@@ -65,7 +71,9 @@ ParseStatus parse_editor_get_option(const ParseEditor *e, const char *name, Pars
         return PARSE_INVALID;
     char value[32];
     const char *s = NULL;
-    if (!strcmp(name, "mode"))
+    if (!strcmp(name, "keymap"))
+        s = e->desktop ? "desktop" : "emacs";
+    else if (!strcmp(name, "mode"))
         s = parse_buffer_mode(e->views[e->active].buffer);
     else if (!strcmp(name, "font-size")) {
         snprintf(value, sizeof value, "%d", e->font_size);
@@ -316,6 +324,36 @@ static ParseStatus cmd_save(ParseEditor *e, const char *a) {
                                 : "Saved");
     return PARSE_OK;
 }
+static ParseStatus cmd_save_all(ParseEditor *e, const char *arg) {
+    (void)arg;
+    if (e->running_after_save)
+        return PARSE_CONFLICT;
+    size_t original = 0, count = e->buffers.len, saved = 0, skipped = 0;
+    for (size_t i = 0; i < count; i++)
+        if (*(ParseBuffer **)parse_vector_at(&e->buffers, i) == buf(e))
+            original = i;
+    for (size_t i = 0; i < count; i++) {
+        ParseBuffer *b = *(ParseBuffer **)parse_vector_at(&e->buffers, i);
+        if (!parse_buffer_dirty(b))
+            continue;
+        if (!*parse_buffer_path(b)) {
+            skipped++;
+            continue;
+        }
+        ParseStatus r = parse_editor_switch(e, i);
+        if (!r)
+            r = cmd_save(e, NULL);
+        if (r)
+            return r;
+        saved++;
+    }
+    parse_editor_switch(e, original);
+    char msg[96];
+    snprintf(msg, sizeof msg, "Saved %zu files. %zu unnamed buffers still need Save As.", saved,
+             skipped);
+    parse_editor_message(e, msg);
+    return PARSE_OK;
+}
 static void replace_views(ParseEditor *e, ParseBuffer *original, ParseBuffer *next) {
     for (int i = 0; i < e->view_count; ++i)
         if (e->views[i].buffer == original)
@@ -404,6 +442,40 @@ static ParseStatus cmd_below(ParseEditor *e, const char *a) {
     (void)a;
     return parse_editor_split(e, false);
 }
+/* Copy the layout without the active leaf, promoting its sibling. */
+static int copy_layout(ParseEditor *e, const ParseLayout *old, int node, int drop) {
+    ParseLayout n = old[node];
+    if (n.view < 0) {
+        if (old[n.first].view == drop)
+            return copy_layout(e, old, n.second, drop);
+        if (old[n.second].view == drop)
+            return copy_layout(e, old, n.first, drop);
+    }
+    int at = e->node_count++;
+    if (n.view < 0) {
+        n.first = copy_layout(e, old, n.first, drop);
+        n.second = copy_layout(e, old, n.second, drop);
+    } else if (n.view > drop)
+        n.view--;
+    e->nodes[at] = n;
+    return at;
+}
+static ParseStatus cmd_close_window(ParseEditor *e, const char *arg) {
+    (void)arg;
+    if (e->view_count <= 1)
+        return PARSE_CONFLICT;
+    int drop = e->active;
+    ParseLayout old[PARSE_MAX_NODES];
+    memcpy(old, e->nodes, sizeof old);
+    e->node_count = 0;
+    copy_layout(e, old, 0, drop);
+    e->view_count--;
+    memmove(e->views + drop, e->views + drop + 1,
+            (size_t)(e->view_count - drop) * sizeof *e->views);
+    if (e->active == e->view_count)
+        e->active--;
+    return PARSE_OK;
+}
 static ParseStatus cmd_other(ParseEditor *e, const char *a) {
     (void)a;
     e->active = (e->active + 1) % e->view_count;
@@ -425,6 +497,11 @@ static ParseStatus cmd_find(ParseEditor *e, const char *s) {
     if (!s || !*s)
         return PARSE_INVALID;
     ParseView *v = parse_editor_view(e);
+    if (s != e->query.data) {
+        ParseStatus r = parse_string_set(&e->query, s, strlen(s));
+        if (r)
+            return r;
+    }
     size_t p = parse_buffer_find(v->buffer, v->cursor, s, strlen(s));
     if (p == SIZE_MAX)
         p = parse_buffer_find(v->buffer, 0, s, strlen(s));
@@ -512,12 +589,14 @@ static ParseStatus cmd_cancel(ParseEditor *e, const char *a) {
 static const ParseCommand builtins[] = {
     {"find-file", "Open an existing UTF-8 file", cmd_open},
     {"new-buffer", "Create an empty buffer", cmd_new},
+    {"save-all", "Save changed named files, skipping unnamed buffers", cmd_save_all},
     {"save-buffer", "Save buffer (optional path)", cmd_save},
     {"revert-buffer", "Reload a clean buffer from disk", cmd_reload},
     {"kill-buffer", "Close a saved document in all its panes", cmd_kill},
     {"switch-buffer", "Cycle buffers", cmd_next},
     {"split-window-right", "Split selected pane left/right", cmd_right},
     {"split-window-below", "Split selected pane top/bottom", cmd_below},
+    {"delete-window", "Close just the focused pane", cmd_close_window},
     {"other-window", "Focus next pane", cmd_other},
     {"delete-other-windows", "Keep selected pane", cmd_one},
     {"undo", "Undo last edit", cmd_undo},
@@ -572,8 +651,12 @@ ParseStatus parse_editor_bind_mode(ParseEditor *e, const char *mode, const char 
     for (size_t i = 0; i < e->bindings.len; i++) {
         ParseBinding *b = parse_vector_at(&e->bindings, i);
         if (!strcmp(b->sequence.data, seq) &&
-            !strcmp(b->mode.data ? b->mode.data : "", mode ? mode : ""))
-            return parse_string_set(&b->command, cmd, strlen(cmd));
+            !strcmp(b->mode.data ? b->mode.data : "", mode ? mode : "")) {
+            ParseStatus r = parse_string_set(&b->command, cmd, strlen(cmd));
+            if (!r)
+                b->desktop_command = NULL;
+            return r;
+        }
     }
     ParseBinding b = {0};
     ParseStatus r = parse_string_append(&b.sequence, seq, strlen(seq));
@@ -589,6 +672,14 @@ ParseStatus parse_editor_bind_mode(ParseEditor *e, const char *mode, const char 
         parse_string_destroy(&b.mode);
     }
     return r;
+}
+const char *parse_binding_command(const ParseEditor *e, const ParseBinding *b) {
+    if (e->desktop && b->desktop_command)
+        return b->desktop_command;
+    if (e->desktop &&
+        (!strncmp(b->sequence.data, "C-x ", 4) || !strncmp(b->sequence.data, "C-h ", 4)))
+        return NULL;
+    return b->command.data;
 }
 ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, const char **cmd) {
     *handled = false;
@@ -609,9 +700,12 @@ ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, con
             ParseBinding *b = parse_vector_at(&e->bindings, i);
             if (local ? (!b->mode.len || strcmp(mode, b->mode.data)) : b->mode.len != 0)
                 continue;
+            const char *binding = parse_binding_command(e, b);
+            if (!binding)
+                continue;
             if (!strcmp(b->sequence.data, e->pending_keys.data)) {
                 *handled = true;
-                *cmd = b->command.data;
+                *cmd = binding;
                 parse_string_destroy(&e->pending_keys);
                 return PARSE_OK;
             }
@@ -641,7 +735,9 @@ ParseStatus parse_editor_init(ParseEditor *e) {
     ParseStatus r = parse_editor_new(e, NULL);
     for (size_t i = 0; !r && i < sizeof builtins / sizeof *builtins; i++)
         r = parse_editor_register(e, &builtins[i]);
-    static const char *const keys[][2] = {{"C-x C-f", "find-file"},
+    if (!r)
+        r = parse_editing_register(e);
+    static const char *const keys[][3] = {{"C-x C-f", "find-file"},
                                           {"C-x `", "next-error"},
                                           {"M-g n", "next-error"},
                                           {"M-g p", "previous-error"},
@@ -653,25 +749,114 @@ ParseStatus parse_editor_init(ParseEditor *e) {
                                           {"C-x o", "other-window"},
                                           {"C-x 1", "delete-other-windows"},
                                           {"C-x C-c", "quit"},
-                                          {"C-/", "undo"},
+                                          {"C-/", "undo", "toggle-comment"},
+                                          {"M-;", "toggle-comment"},
+                                          {"M-Up", "move-line-up"},
+                                          {"M-Down", "move-line-down"},
                                           {"C-z", "undo"},
                                           {"C-S-z", "redo"},
-                                          {"C-s", "search"},
+                                          {"C-s", "search", "save-buffer"},
                                           {"C-b", "backward-char"},
-                                          {"C-f", "forward-char"},
-                                          {"C-p", "previous-line"},
-                                          {"C-n", "next-line"},
-                                          {"C-a", "beginning-of-line"},
+                                          {"C-f", "forward-char", "search"},
+                                          {"C-p", "previous-line", "execute-command"},
+                                          {"C-n", "next-line", "new-buffer"},
+                                          {"C-a", "beginning-of-line", "select-all"},
                                           {"C-e", "end-of-line"},
-                                          {"C-d", "delete-char"},
+                                          {"C-d", "delete-char", "duplicate-line"},
                                           {"C-Space", "set-mark"},
-                                          {"C-g", "cancel"},
+                                          {"C-g", "cancel", "goto-line"},
                                           {"M-x", "execute-command"},
                                           {"C-h f", "describe-function"},
                                           {"C-h v", "describe-variable"},
-                                          {"M-:", "eval-expression"}};
-    for (size_t i = 0; !r && i < sizeof keys / sizeof *keys; i++)
-        r = parse_editor_bind(e, keys[i][0], keys[i][1]);
+                                          {"M-:", "eval-expression"},
+                                          {"C-x", NULL, "cut-region"},
+                                          {"C-h", NULL, "replace"},
+                                          {"C-x C-w", "save-as"},
+                                          {"C-x s", "save-all"},
+                                          {"C-F2", "save-all"},
+                                          {"C-x C-b", "list-buffers"},
+                                          {"C-x h", "select-all"},
+                                          {"C-x d", "open-directory"},
+                                          {"C-x 0", "delete-window"},
+                                          {"C-h b", "describe-bindings"},
+                                          {"C-h k", "describe-key"},
+                                          {"M-g g", "goto-line"},
+                                          {"M-g M-g", "goto-line"},
+                                          {"M-f", "forward-word"},
+                                          {"M-b", "backward-word"},
+                                          {"M-d", "delete-word"},
+                                          {"M-Backspace", "backward-delete-word"},
+                                          {"M-<", "beginning-of-buffer"},
+                                          {"M->", "end-of-buffer"},
+                                          {"M-w", "copy-region"},
+                                          {"C-w", "cut-region", "kill-buffer"},
+                                          {"C-y", "paste", "redo"},
+                                          {"C-k", "kill-line"},
+                                          {"C-r", "find-previous"},
+                                          {"C-l", "select-line"},
+                                          {"M-%", "replace"},
+                                          {"C-=", "zoom-in"},
+                                          {"C--", "zoom-out"},
+                                          {"C-0", "zoom-reset"},
+                                          {"C-o", "find-file"},
+                                          {"C-S-n", "new-buffer"},
+                                          {"C-S-s", "save-as"},
+                                          {"C-q", "quit"},
+                                          {"C-c", "copy-region"},
+                                          {"C-v", "paste"},
+                                          {"C-S-x", "cut-region"},
+                                          {"C-S-c", "copy-region"},
+                                          {"C-S-v", "paste"},
+                                          {"C-Insert", "copy-region"},
+                                          {"S-Insert", "paste"},
+                                          {"S-Delete", "cut-region"},
+                                          {"C-S-a", "select-all"},
+                                          {"C-S-p", "execute-command"},
+                                          {"C-S-h", "replace-all"},
+                                          {"C-S-f", "search"},
+                                          {"C-S-d", "duplicate-line"},
+                                          {"C-S-k", "delete-line"},
+                                          {"C-S-u", "upcase-region"},
+                                          {"C-S-l", "downcase-region"},
+                                          {"C-Tab", "switch-buffer"},
+                                          {"C-S-Tab", "previous-buffer"},
+                                          {"C-F4", "kill-buffer"},
+                                          {"C-,", "customize"},
+                                          {"C-Left", "backward-word"},
+                                          {"C-Right", "forward-word"},
+                                          {"C-Home", "beginning-of-buffer"},
+                                          {"C-End", "end-of-buffer"},
+                                          {"C-Backspace", "backward-delete-word"},
+                                          {"C-Delete", "delete-word"},
+                                          {"PageUp", "page-up"},
+                                          {"PageDown", "page-down"},
+                                          {"F1", "describe-bindings"},
+                                          {"F2", "list-buffers"},
+                                          {"F3", "find-next"},
+                                          {"S-F3", "find-previous"},
+                                          {"F6", "other-window"},
+                                          {"F11", "toggle-fullscreen"},
+                                          {"F12", "toggle-keymap"},
+                                          {"S-Tab", "outdent"},
+                                          {"Left", "backward-char"},
+                                          {"Right", "forward-char"},
+                                          {"Up", "previous-line"},
+                                          {"Down", "next-line"},
+                                          {"Home", "beginning-of-line"},
+                                          {"End", "end-of-line"},
+                                          {"Backspace", "backward-delete-char"},
+                                          {"Delete", "delete-char"},
+                                          {"Return", "newline"},
+                                          {"Tab", "indent"}};
+    for (size_t i = 0; !r && i < sizeof keys / sizeof *keys; i++) {
+        r = parse_editor_bind(e, keys[i][0], keys[i][1] ? keys[i][1] : keys[i][2]);
+        if (!r) {
+            ParseBinding *b = parse_vector_at(&e->bindings, e->bindings.len - 1);
+            b->desktop_command = keys[i][2];
+            if (!keys[i][1])
+                parse_string_destroy(&b->command);
+        }
+    }
     if (r)
         parse_editor_destroy(e);
     return r;
@@ -688,6 +873,7 @@ void parse_editor_destroy(ParseEditor *e) {
     parse_vector_destroy(&e->buffers);
     parse_vector_destroy(&e->commands);
     parse_vector_destroy(&e->bindings);
+    parse_string_destroy(&e->query);
     parse_string_destroy(&e->message);
     parse_string_destroy(&e->pending_keys);
     parse_string_destroy(&e->portable_settings);

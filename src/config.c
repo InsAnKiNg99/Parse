@@ -28,7 +28,7 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     }
     ParseLineNumbers numbers = e->numbers;
     int font = e->font_size;
-    bool light = e->light;
+    bool light = e->light, desktop = e->desktop;
     uint32_t colors[PARSE_COLOR_COUNT];
     memcpy(colors, e->colors, sizeof colors);
     toml_datum_t palette = toml_get(t.toptab, "colors");
@@ -49,8 +49,11 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     if (!r && appearance.type != TOML_UNKNOWN && appearance.type != TOML_TABLE)
         r = PARSE_INVALID;
     if (!r && editor.type == TOML_TABLE) {
+        toml_datum_t map = toml_get(editor, "keymap");
+        if (map.type != TOML_UNKNOWN)
+            r = valid_string(map) ? parse_editor_option(e, "keymap", map.u.s) : PARSE_INVALID;
         toml_datum_t v = toml_get(editor, "line_numbers");
-        if (v.type != TOML_UNKNOWN)
+        if (!r && v.type != TOML_UNKNOWN)
             r = valid_string(v) ? parse_editor_option(e, "line-numbers", v.u.s) : PARSE_INVALID;
     }
     if (!r && appearance.type == TOML_TABLE) {
@@ -71,6 +74,7 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     if (r) {
         e->numbers = numbers;
         e->font_size = font;
+        e->desktop = desktop;
         e->light = light;
         memcpy(e->colors, colors, sizeof colors);
     }
@@ -84,13 +88,14 @@ ParseStatus parse_config_save(ParseEditor *e, const char *path) {
     if (!path || !*path)
         return PARSE_INVALID;
     char s[512];
-    int n =
-        snprintf(s, sizeof s,
-                 "[editor]\nline_numbers = \"%s\"\n[appearance]\nfont_size = %d\ntheme = \"%s\"\n",
-                 e->numbers == PARSE_NUMBERS_OFF        ? "off"
-                 : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
-                                                        : "absolute",
-                 e->font_size, e->light ? "light" : "dark");
+    int n = snprintf(s, sizeof s,
+                     "[editor]\nkeymap = \"%s\"\nline_numbers = \"%s\"\n[appearance]\nfont_size = "
+                     "%d\ntheme = \"%s\"\n",
+                     e->desktop ? "desktop" : "emacs",
+                     e->numbers == PARSE_NUMBERS_OFF        ? "off"
+                     : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
+                                                            : "absolute",
+                     e->font_size, e->light ? "light" : "dark");
     if (n < 0 || (size_t)n >= sizeof s)
         return PARSE_INVALID;
     size_t len = (size_t)n;

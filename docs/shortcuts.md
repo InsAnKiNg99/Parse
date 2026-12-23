@@ -1,0 +1,284 @@
+# Keyboard and M-x guide
+
+**F12** switches between Emacs and desktop shortcuts. **F1** lists active shortcuts. **F2** lists buffers. **Esc** cancels a prompt or returns from help. Use **Alt+X** to run a named command. In shortcut names, C means Ctrl, M means Alt and S means Shift. Press the chords in sequence, so `C-x C-s` means Ctrl+X followed by Ctrl+S.
+
+## Everyday tasks
+
+- **Zoom** with Ctrl+Plus or Ctrl+=, Ctrl+Minus, Ctrl+0 and Ctrl+wheel. Keypad Plus, Minus and 0 work with Ctrl. Sizes range from 8 to 48 and reset to 16.
+- **Keep your settings** in portable mode by running `save-settings`. You can also set `keymap = "desktop"` or `keymap = "emacs"` under `[editor]` in parse.toml. Run `desktop-keymap` or `emacs-keymap` to select one explicitly.
+- **Browse commands** with Up, Down, Page Up or Page Down. Complete a name with Tab and run it with Enter. Exact names win over partial matches. Ctrl+V pastes the first clipboard line into a prompt and Ctrl+U clears the prompt.
+- **Navigate and select** with the arrows, Home, End and Page Up or Page Down. Add Ctrl to Left or Right to move by word, or to Home or End for document boundaries. Hold Shift to extend the selection. Drag, Shift+click, double-click or triple-click for mouse selection.
+- **Find and replace** with `search`, F3 and Shift+F3. Search is literal, case-sensitive and wraps. Run `replace` or `replace-all` and answer both prompts. Leave the replacement empty to delete matches. Inline syntax is `replace-all old|new`. Use prompts if the search contains a vertical bar. Matches expand to whole grapheme clusters. Replace All covers the full document and uses one edit within the undo history budget.
+- **Edit lines** with Alt+Up or Alt+Down to move the current line, Ctrl+Shift+D to duplicate it and Ctrl+Shift+K to delete it. Tab indents selected lines and Shift+Tab removes an indent. Alt+semicolon toggles comments using // for C, a semicolon for Scheme and # otherwise.
+- **Manage files** with Ctrl+O, Ctrl+Shift+S and Ctrl+F2 for Save All. New documents need a filename before Save All can include them. Save As requires an unused destination. Use `select-buffer 2` to jump to buffer number 2.
+- **Split panes** with `split-window-right` or `split-window-below`, press F6 to focus the next pane and use `delete-window` or `delete-other-windows` to change the layout.
+- **Inspect commands** with `describe-function zoom-in`, `describe-key C-s` and `describe-variable keymap`. `list-commands` includes registered extensions. Use `set-variable font-size 20` to change a variable.
+- **Browse directories** with `open-directory PATH`. In a listing, Enter opens the entry, Backspace goes up and F5 refreshes. Deletion is permanent and requires explicit confirmation.
+
+## Default bindings
+
+Mode-specific or custom bindings may override this table. A dash indicates a prefix or an unavailable binding for that keymap. Contextual controls such as Esc and the mouse are described above.
+
+| Key sequence | Emacs | Desktop |
+|---|---|---|
+| `C-x C-f` | `find-file` | — |
+| `` C-x ` `` | `next-error` | — |
+| `M-g n` | `next-error` | `next-error` |
+| `M-g p` | `previous-error` | `previous-error` |
+| `C-x C-s` | `save-buffer` | — |
+| `C-x b` | `switch-buffer` | — |
+| `C-x k` | `kill-buffer` | — |
+| `C-x 2` | `split-window-below` | — |
+| `C-x 3` | `split-window-right` | — |
+| `C-x o` | `other-window` | — |
+| `C-x 1` | `delete-other-windows` | — |
+| `C-x C-c` | `quit` | — |
+| `C-/` | `undo` | `toggle-comment` |
+| `M-;` | `toggle-comment` | `toggle-comment` |
+| `M-Up` | `move-line-up` | `move-line-up` |
+| `M-Down` | `move-line-down` | `move-line-down` |
+| `C-z` | `undo` | `undo` |
+| `C-S-z` | `redo` | `redo` |
+| `C-s` | `search` | `save-buffer` |
+| `C-b` | `backward-char` | `backward-char` |
+| `C-f` | `forward-char` | `search` |
+| `C-p` | `previous-line` | `execute-command` |
+| `C-n` | `next-line` | `new-buffer` |
+| `C-a` | `beginning-of-line` | `select-all` |
+| `C-e` | `end-of-line` | `end-of-line` |
+| `C-d` | `delete-char` | `duplicate-line` |
+| `C-Space` | `set-mark` | `set-mark` |
+| `C-g` | `cancel` | `goto-line` |
+| `M-x` | `execute-command` | `execute-command` |
+| `C-h f` | `describe-function` | — |
+| `C-h v` | `describe-variable` | — |
+| `M-:` | `eval-expression` | `eval-expression` |
+| `C-x` | — | `cut-region` |
+| `C-h` | — | `replace` |
+| `C-x C-w` | `save-as` | — |
+| `C-x s` | `save-all` | — |
+| `C-F2` | `save-all` | `save-all` |
+| `C-x C-b` | `list-buffers` | — |
+| `C-x h` | `select-all` | — |
+| `C-x d` | `open-directory` | — |
+| `C-x 0` | `delete-window` | — |
+| `C-h b` | `describe-bindings` | — |
+| `C-h k` | `describe-key` | — |
+| `M-g g` | `goto-line` | `goto-line` |
+| `M-g M-g` | `goto-line` | `goto-line` |
+| `M-f` | `forward-word` | `forward-word` |
+| `M-b` | `backward-word` | `backward-word` |
+| `M-d` | `delete-word` | `delete-word` |
+| `M-Backspace` | `backward-delete-word` | `backward-delete-word` |
+| `M-<` | `beginning-of-buffer` | `beginning-of-buffer` |
+| `M->` | `end-of-buffer` | `end-of-buffer` |
+| `M-w` | `copy-region` | `copy-region` |
+| `C-w` | `cut-region` | `kill-buffer` |
+| `C-y` | `paste` | `redo` |
+| `C-k` | `kill-line` | `kill-line` |
+| `C-r` | `find-previous` | `find-previous` |
+| `C-l` | `select-line` | `select-line` |
+| `M-%` | `replace` | `replace` |
+| `C-=` | `zoom-in` | `zoom-in` |
+| `C--` | `zoom-out` | `zoom-out` |
+| `C-0` | `zoom-reset` | `zoom-reset` |
+| `C-o` | `find-file` | `find-file` |
+| `C-S-n` | `new-buffer` | `new-buffer` |
+| `C-S-s` | `save-as` | `save-as` |
+| `C-q` | `quit` | `quit` |
+| `C-c` | `copy-region` | `copy-region` |
+| `C-v` | `paste` | `paste` |
+| `C-S-x` | `cut-region` | `cut-region` |
+| `C-S-c` | `copy-region` | `copy-region` |
+| `C-S-v` | `paste` | `paste` |
+| `C-Insert` | `copy-region` | `copy-region` |
+| `S-Insert` | `paste` | `paste` |
+| `S-Delete` | `cut-region` | `cut-region` |
+| `C-S-a` | `select-all` | `select-all` |
+| `C-S-p` | `execute-command` | `execute-command` |
+| `C-S-h` | `replace-all` | `replace-all` |
+| `C-S-f` | `search` | `search` |
+| `C-S-d` | `duplicate-line` | `duplicate-line` |
+| `C-S-k` | `delete-line` | `delete-line` |
+| `C-S-u` | `upcase-region` | `upcase-region` |
+| `C-S-l` | `downcase-region` | `downcase-region` |
+| `C-Tab` | `switch-buffer` | `switch-buffer` |
+| `C-S-Tab` | `previous-buffer` | `previous-buffer` |
+| `C-F4` | `kill-buffer` | `kill-buffer` |
+| `C-,` | `customize` | `customize` |
+| `C-Left` | `backward-word` | `backward-word` |
+| `C-Right` | `forward-word` | `forward-word` |
+| `C-Home` | `beginning-of-buffer` | `beginning-of-buffer` |
+| `C-End` | `end-of-buffer` | `end-of-buffer` |
+| `C-Backspace` | `backward-delete-word` | `backward-delete-word` |
+| `C-Delete` | `delete-word` | `delete-word` |
+| `PageUp` | `page-up` | `page-up` |
+| `PageDown` | `page-down` | `page-down` |
+| `F1` | `describe-bindings` | `describe-bindings` |
+| `F2` | `list-buffers` | `list-buffers` |
+| `F3` | `find-next` | `find-next` |
+| `S-F3` | `find-previous` | `find-previous` |
+| `F6` | `other-window` | `other-window` |
+| `F11` | `toggle-fullscreen` | `toggle-fullscreen` |
+| `F12` | `toggle-keymap` | `toggle-keymap` |
+| `S-Tab` | `outdent` | `outdent` |
+| `Left` | `backward-char` | `backward-char` |
+| `Right` | `forward-char` | `forward-char` |
+| `Up` | `previous-line` | `previous-line` |
+| `Down` | `next-line` | `next-line` |
+| `Home` | `beginning-of-line` | `beginning-of-line` |
+| `End` | `end-of-line` | `end-of-line` |
+| `Backspace` | `backward-delete-char` | `backward-delete-char` |
+| `Delete` | `delete-char` | `delete-char` |
+| `Return` | `newline` | `newline` |
+| `Tab` | `indent` | `indent` |
+
+
+## M-x reference
+
+These commands are included in the full GUI distribution. Scheme, syntax, package and compiler commands depend on the corresponding build options or external tools. Use only trusted code. Commands can prompt for input, or you can append arguments after a space.
+
+| Command | Action |
+|---|---|
+| `backward-char` | Previous grapheme |
+| `backward-delete-char` | Delete previous grapheme |
+| `backward-delete-word` | Delete the previous word |
+| `backward-word` | Move to the start of the previous word |
+| `beginning-of-buffer` | Move to the start of the document |
+| `beginning-of-line` | Move to line start |
+| `cancel` | Clear transient state |
+| `cancel-process` | Stop running process |
+| `compile-buffer` | Compile current file to a new output path |
+| `compile-project` | Run a project build command |
+| `compile-trusted-extension` | Compile trusted C in process with explicit yes |
+| `copy-region` | Copy selection to clipboard |
+| `customize` | Edit appearance and line numbers |
+| `cut-region` | Copy selection then delete it |
+| `delete-char` | Delete next grapheme |
+| `delete-line` | Delete current line |
+| `delete-other-windows` | Keep selected pane |
+| `delete-window` | Close just the focused pane |
+| `delete-word` | Delete the next word |
+| `describe-bindings` | Show shortcuts for this keymap |
+| `describe-function` | Show command help |
+| `describe-key` | Look up a shortcut such as C-x C-f |
+| `describe-variable` | Show a setting |
+| `desktop-keymap` | Use desktop shortcuts |
+| `directory-copy` | Copy to a new destination |
+| `directory-create` | Create directory |
+| `directory-delete-confirmed` | Permanently remove one entry using yes\|PATH |
+| `directory-move` | Move to a new destination |
+| `directory-new-file` | Create an empty file |
+| `directory-parent` | Visit parent directory |
+| `directory-refresh` | Refresh the directory listing |
+| `directory-rename` | Rename an entry |
+| `downcase-region` | Lowercase selected text |
+| `duplicate-line` | Duplicate current line |
+| `emacs-keymap` | Restore Emacs shortcuts |
+| `end-of-buffer` | Move to the end of the document |
+| `end-of-line` | Move to line end |
+| `eval-buffer` | Evaluate current trusted Scheme buffer |
+| `eval-expression` | Evaluate trusted Scheme |
+| `execute-command` | Open the M-x palette |
+| `find-file` | Open an existing UTF-8 file |
+| `find-next` | Repeat the last search forward |
+| `find-previous` | Repeat the last search backward |
+| `forward-char` | Next grapheme |
+| `forward-word` | Move to the end of the next word |
+| `goto-line` | Jump to a line by number |
+| `indent` | Indent selected lines or insert four spaces |
+| `insert-text` | Insert an argument string |
+| `kill-buffer` | Close a saved document in all its panes |
+| `kill-line` | Cut to end of line, or cut the line break |
+| `line-numbers` | Cycle or set off/absolute/relative |
+| `list-buffers` | List open documents and buffer numbers |
+| `list-commands` | List commands including extensions |
+| `mark-whole-buffer` | Select the entire document |
+| `mode` | Show or set the current buffer mode, or use auto to follow its path |
+| `move-line-down` | Move current line down |
+| `move-line-up` | Move current line up |
+| `new-buffer` | Create an empty buffer |
+| `newline` | Insert a line break |
+| `next-error` | Visit next compiler diagnostic |
+| `next-line` | Move down |
+| `open-directory` | Browse a directory (default is current directory) |
+| `other-window` | Focus next pane |
+| `outdent` | Remove one indent level |
+| `package-activate` | Run reviewed Scheme with explicit yes |
+| `package-install` | Install a package |
+| `package-list` | List installed packages |
+| `package-plan` | Preview package dependencies |
+| `package-remove` | Remove an installed package |
+| `package-rollback` | Restore previous package generation |
+| `package-show` | Inspect installed source |
+| `package-update` | Update packages |
+| `page-down` | Move down one page |
+| `page-up` | Move up one page |
+| `paste` | Insert clipboard text |
+| `previous-buffer` | Switch to previous buffer |
+| `previous-error` | Visit previous compiler diagnostic |
+| `previous-line` | Move up |
+| `quit` | Exit when buffers are saved |
+| `quit-window` | Return from a help or buffer list |
+| `redo` | Redo last edit |
+| `replace` | Replace one match (find\|replacement) |
+| `replace-all` | Replace all matches (find\|replacement) |
+| `revert-buffer` | Reload a clean buffer from disk |
+| `run-buffer` | Run the saved file |
+| `run-command` | Start an external program |
+| `save-all` | Save changed named files, skipping unnamed buffers |
+| `save-as` | Save under a new path |
+| `save-buffer` | Save buffer (optional path) |
+| `save-settings` | Save preferences to TOML |
+| `search` | Search literal UTF-8 text |
+| `select-all` | Select the entire document |
+| `select-buffer` | Visit buffer by number |
+| `select-line` | Select the current line |
+| `select-syntax-node` | Select current C syntax node |
+| `select-word` | Select the word under the cursor |
+| `set-mark` | Begin selection |
+| `set-variable` | Set an option with NAME VALUE |
+| `split-window-below` | Split selected pane top/bottom |
+| `split-window-right` | Split selected pane left/right |
+| `switch-buffer` | Cycle buffers |
+| `syntax-node-at` | Show syntax node at point |
+| `theme` | Toggle or set dark/light |
+| `toggle-comment` | Toggle line comments on current or selected lines |
+| `toggle-fullscreen` | Toggle fullscreen |
+| `toggle-keymap` | Switch between Emacs and desktop shortcuts |
+| `undo` | Undo last edit |
+| `upcase-region` | Uppercase selected text |
+| `zoom-in` | Increase font size |
+| `zoom-out` | Decrease font size |
+| `zoom-reset` | Reset font size to 16 |
+
+## M-x aliases
+
+These names invoke the listed Parse commands. In particular, isearch-forward uses a submitted literal search and yank uses the system clipboard. Parse does not implement the full GNU Emacs command set or an Emacs Lisp runtime.
+
+| Alias | Parse command |
+|---|---|
+| `close` | `kill-buffer` |
+| `copy` | `copy-region` |
+| `cut` | `cut-region` |
+| `dired` | `open-directory` |
+| `execute-extended-command` | `execute-command` |
+| `find` | `search` |
+| `help` | `describe-bindings` |
+| `isearch-forward` | `search` |
+| `keyboard-quit` | `cancel` |
+| `kill-region` | `cut-region` |
+| `kill-ring-save` | `copy-region` |
+| `new-file` | `new-buffer` |
+| `next-buffer` | `switch-buffer` |
+| `open` | `find-file` |
+| `replace-string` | `replace-all` |
+| `reset-zoom` | `zoom-reset` |
+| `save` | `save-buffer` |
+| `save-buffers-kill-terminal` | `quit` |
+| `search-backward` | `find-previous` |
+| `text-scale-decrease` | `zoom-out` |
+| `text-scale-increase` | `zoom-in` |
+| `undo-redo` | `redo` |
+| `write-file` | `save-as` |
+| `yank` | `paste` |

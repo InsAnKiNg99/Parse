@@ -23,6 +23,7 @@ typedef struct {
 } ParseCommand;
 typedef struct {
     ParseString sequence, command, mode;
+    const char *desktop_command;
 } ParseBinding;
 struct ParseEditor {
     ParseVector buffers, commands, bindings;
@@ -33,7 +34,8 @@ struct ParseEditor {
     int font_size;
     /* Zero inherits the theme. Other values store RGB plus one. */
     uint32_t colors[PARSE_COLOR_COUNT];
-    bool light, quit_requested;
+    bool light, quit_requested, desktop;
+    ParseString query;
     ParseString message, pending_keys, portable_settings, after_save;
     bool running_after_save;
     void *scheme;
@@ -41,6 +43,10 @@ struct ParseEditor {
     void *native_runtime;
     const char *active_command;
 };
+ParseStatus parse_replace_matches(ParseEditor *e, const char *find, size_t len, const char *with,
+                                  bool all);
+ParseStatus parse_editing_register(ParseEditor *e);
+const char *parse_binding_command(const ParseEditor *e, const ParseBinding *binding);
 ParseStatus parse_editor_init(ParseEditor *e);
 void parse_editor_destroy(ParseEditor *e);
 ParseView *parse_editor_view(ParseEditor *e);

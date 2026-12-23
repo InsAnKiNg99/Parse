@@ -30,6 +30,8 @@ typedef enum {
     PROMPT_EVAL,
     PROMPT_FUNCTION,
     PROMPT_VARIABLE,
+    PROMPT_ARGUMENT,
+    PROMPT_REPLACEMENT,
     PROMPT_QUIT
 } Prompt;
 typedef struct {
@@ -48,7 +50,14 @@ typedef struct {
 #ifdef PARSE_HAVE_SYNTAX
     ParseSyntax *syntax;
 #endif
-    ParseString input, preedit;
+    ParseString input, preedit, replacement;
+    char argument_command[64];
+    const char *argument_label;
+    ParseBuffer *help, *listing, *plan;
+    uint64_t return_buffer;
+    size_t page_start, total_matches;
+    bool dragging;
+    float wheel_zoom;
     size_t preedit_start, preedit_end;
     Uint64 typed_at;
     int candidate;
@@ -387,46 +396,113 @@ static void layout(Gui *g, int node, SDL_FRect r) {
     layout(g, n->first, a);
     layout(g, n->second, b);
 }
-static const char *extra[] = {"execute-command",
-                              "describe-function",
-                              "describe-variable",
-                              "set-variable",
-                              "eval-expression",
-                              "copy-region",
-                              "paste",
-                              "save-as",
-                              "open-directory",
-                              "directory-refresh",
-                              "directory-parent",
-                              "compile-buffer",
-                              "compile-trusted-extension",
-                              "run-command",
-                              "compile-project",
-                              "next-error",
-                              "previous-error",
-                              "eval-buffer",
-                              "run-buffer",
-                              "cancel-process",
-                              "directory-create",
-                              "directory-delete-confirmed",
-                              "directory-copy",
-                              "directory-move",
-                              "directory-rename",
-                              "directory-new-file",
-                              "customize",
-                              "save-settings",
-                              "package-plan",
-#ifdef PARSE_HAVE_PACKAGE_TOOL
-                              "package-install",
-                              "package-remove",
-                              "package-show",
-                              "package-activate",
-                              "package-list",
-                              "package-update",
-                              "package-rollback",
+typedef struct {
+    const char *name, *doc, *prompt;
+} GuiCommand;
+static const GuiCommand extra[] = {
+    {"execute-command", "Open the M-x palette", NULL},
+    {"quit-window", "Return from a help or buffer list", NULL},
+    {"list-commands", "List commands including extensions", NULL},
+    {"list-buffers", "List open documents and buffer numbers", NULL},
+    {"describe-bindings", "Show shortcuts for this keymap", NULL},
+    {"describe-key", "Look up a shortcut such as C-x C-f", "Key sequence: "},
+    {"describe-function", "Show command help", NULL},
+    {"describe-variable", "Show a setting", NULL},
+    {"set-variable", "Set an option with NAME VALUE", "Variable and value: "},
+    {"copy-region", "Copy selection to clipboard", NULL},
+    {"cut-region", "Copy selection then delete it", NULL},
+    {"kill-line", "Cut to end of line, or cut the line break", NULL},
+    {"paste", "Insert clipboard text", NULL},
+    {"save-as", "Save under a new path", NULL},
+    {"page-up", "Move up one page", NULL},
+    {"page-down", "Move down one page", NULL},
+    {"toggle-fullscreen", "Toggle fullscreen", NULL},
+    {"open-directory", "Browse a directory (default is current directory)", NULL},
+    {"directory-refresh", "Refresh the directory listing", NULL},
+    {"directory-parent", "Visit parent directory", NULL},
+    {"compile-buffer", "Compile current file to a new output path", "Output path: "},
+    {"run-command", "Start an external program", "Command: "},
+    {"compile-project", "Run a project build command", "Build command: "},
+    {"next-error", "Visit next compiler diagnostic", NULL},
+    {"previous-error", "Visit previous compiler diagnostic", NULL},
+#ifdef PARSE_HAVE_SCHEME
+    {"eval-expression", "Evaluate trusted Scheme", NULL},
+    {"eval-buffer", "Evaluate current trusted Scheme buffer", NULL},
 #endif
-                              "syntax-node-at",
-                              "select-syntax-node"};
+    {"compile-trusted-extension", "Compile trusted C in process with explicit yes",
+     "Run trusted C in process? Type yes: "},
+    {"run-buffer", "Run the saved file", NULL},
+    {"cancel-process", "Stop running process", NULL},
+    {"directory-create", "Create directory", "New directory path: "},
+    {"directory-delete-confirmed", "Permanently remove one entry using yes|PATH",
+     "Permanent deletion (yes|PATH): "},
+    {"directory-copy", "Copy to a new destination", "Copy SOURCE|DESTINATION: "},
+    {"directory-move", "Move to a new destination", "Move SOURCE|DESTINATION: "},
+    {"directory-rename", "Rename an entry", "Rename SOURCE|DESTINATION: "},
+    {"directory-new-file", "Create an empty file", "New file path: "},
+    {"customize", "Edit appearance and line numbers", NULL},
+    {"save-settings", "Save preferences to TOML", NULL},
+    {"package-plan", "Preview package dependencies", "INDEX.toml|PACKAGE: "},
+#ifdef PARSE_HAVE_PACKAGE_TOOL
+    {"package-install", "Install a package", "Package name: "},
+    {"package-remove", "Remove an installed package", "Package name: "},
+    {"package-show", "Inspect installed source", "Package name: "},
+    {"package-activate", "Run reviewed Scheme with explicit yes",
+     "Run reviewed package? Type yes: "},
+    {"package-list", "List installed packages", NULL},
+    {"package-update", "Update packages", NULL},
+    {"package-rollback", "Restore previous package generation", NULL},
+#endif
+#ifdef PARSE_HAVE_SYNTAX
+    {"syntax-node-at", "Show syntax node at point", NULL},
+    {"select-syntax-node", "Select current C syntax node", NULL},
+#endif
+};
+typedef struct {
+    const char *name, *target;
+} Alias;
+static const Alias aliases[] = {{"help", "describe-bindings"},
+                                {"copy", "copy-region"},
+                                {"cut", "cut-region"},
+                                {"yank", "paste"},
+                                {"kill-region", "cut-region"},
+                                {"kill-ring-save", "copy-region"},
+                                {"open", "find-file"},
+                                {"new-file", "new-buffer"},
+                                {"save", "save-buffer"},
+                                {"write-file", "save-as"},
+                                {"close", "kill-buffer"},
+                                {"find", "search"},
+                                {"isearch-forward", "search"},
+                                {"search-backward", "find-previous"},
+                                {"replace-string", "replace-all"},
+                                {"next-buffer", "switch-buffer"},
+                                {"keyboard-quit", "cancel"},
+                                {"dired", "open-directory"},
+                                {"text-scale-increase", "zoom-in"},
+                                {"text-scale-decrease", "zoom-out"},
+                                {"reset-zoom", "zoom-reset"},
+                                {"undo-redo", "redo"},
+                                {"execute-extended-command", "execute-command"},
+                                {"save-buffers-kill-terminal", "quit"}};
+static const char *canonical(Gui *g, const char *cmd) {
+    for (size_t i = 0; i < sizeof aliases / sizeof *aliases; i++)
+        if (!strcmp(aliases[i].name, cmd)) {
+            for (size_t j = 0; j < g->e->commands.len; j++) {
+                ParseCommand *entry = parse_vector_at(&g->e->commands, j);
+                if (!strcmp(entry->name, cmd))
+                    return cmd;
+            }
+            return aliases[i].target;
+        }
+    return cmd;
+}
+static const GuiCommand *gui_command(const char *name) {
+    for (size_t i = 0; i < sizeof extra / sizeof *extra; i++)
+        if (!strcmp(extra[i].name, name))
+            return &extra[i];
+    return NULL;
+}
 static bool matches(const char *name, const char *text) {
     if (!text || !*text)
         return true;
@@ -440,22 +516,30 @@ static bool matches(const char *name, const char *text) {
 static size_t candidates(Gui *g, const char **out, size_t cap) {
     size_t n = 0;
     const char *filter = g->input.data ? g->input.data : "";
+    g->total_matches = 0;
     if (!cap || strchr(filter, ' '))
         return 0;
-    const size_t registered = g->e->commands.len;
-    for (size_t i = 0; i < registered + sizeof extra / sizeof *extra; i++) {
-        const char *name = i < registered
-                               ? ((ParseCommand *)parse_vector_at(&g->e->commands, i))->name
-                               : extra[i - registered];
-        /* Keep looking for an exact match even after the visible list fills. */
-        if (*filter && !strcmp(name, filter)) {
-            out[0] = name;
-            return 1;
+    size_t registered = g->e->commands.len, gui_count = sizeof extra / sizeof *extra;
+    size_t total = registered + gui_count + sizeof aliases / sizeof *aliases;
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t i = 0; i < total; i++) {
+            const char *name =
+                i < registered ? ((ParseCommand *)parse_vector_at(&g->e->commands, i))->name
+                : i < registered + gui_count ? extra[i - registered].name
+                                             : aliases[i - registered - gui_count].name;
+            if (*filter && !strcmp(name, filter)) {
+                out[0] = name;
+                g->candidate = 0;
+                g->page_start = 0;
+                g->total_matches = 1;
+                return 1;
+            }
+            bool prefix = !strncmp(name, filter, strlen(filter));
+            if (pass == 0 ? !prefix : prefix || !matches(name, filter))
+                continue;
+            if (g->total_matches++ >= g->page_start && n < cap)
+                out[n++] = name;
         }
-        if (n < cap && matches(name, filter))
-            out[n++] = name;
-        if (n == cap && !*filter)
-            break;
     }
     return n;
 }
@@ -475,11 +559,26 @@ static const char *prompt_name(Prompt p) {
         return "Describe function: ";
     case PROMPT_VARIABLE:
         return "Variable: ";
+    case PROMPT_REPLACEMENT:
+        return "Replace with (blank deletes): ";
     case PROMPT_QUIT:
         return "Unsaved changes. Type yes to discard: ";
     default:
         return "";
     }
+}
+static const char *lookup(Gui *g, const char *seq);
+static const char *shortcut(Gui *g, const char *cmd) {
+    cmd = canonical(g, cmd);
+    const char *best = NULL;
+    for (size_t i = 0; i < g->e->bindings.len; i++) {
+        ParseBinding *b = parse_vector_at(&g->e->bindings, i);
+        const char *name = parse_binding_command(g->e, b);
+        if (name && !strcmp(name, cmd) && (!best || strlen(b->sequence.data) < strlen(best)) &&
+            lookup(g, b->sequence.data) == name)
+            best = b->sequence.data;
+    }
+    return best;
 }
 static void draw(Gui *g) {
     font_refresh(g);
@@ -497,7 +596,7 @@ static void draw(Gui *g) {
     layout(g, 0, (SDL_FRect){0, 0, fw, fh - mini});
     fill(g, (SDL_FRect){0, fh - mini, fw, mini}, 1);
     if (g->prompt != PROMPT_NONE) {
-        const char *p = prompt_name(g->prompt);
+        const char *p = g->prompt == PROMPT_ARGUMENT ? g->argument_label : prompt_name(g->prompt);
         label(g, 4, fh - mini, p, 4);
         float x = 4 + width(g, p, strlen(p));
         label(g, x, fh - mini, g->input.data, 2);
@@ -507,6 +606,12 @@ static void draw(Gui *g) {
             if ((int)i == g->candidate)
                 fill(g, (SDL_FRect){0, y, fw, g->row_h}, 5);
             label(g, 8, y, items[i], 2);
+            const char *binding = shortcut(g, items[i]);
+            if (binding) {
+                float left = fw - 12 - width(g, binding, strlen(binding));
+                if (left > 20 + width(g, items[i], strlen(items[i])))
+                    label(g, left, y, binding, 4);
+            }
         }
     } else
         label(g, 4, fh - mini,
@@ -541,6 +646,7 @@ static void draw(Gui *g) {
 }
 static void begin_prompt(Gui *g, Prompt p) {
     g->prompt = p;
+    g->page_start = 0;
     g->candidate = 0;
     parse_string_destroy(&g->input);
     g->redraw = true;
@@ -628,9 +734,185 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
     report(g, status, "Changed for this session. M-x save-settings to keep changes");
     return true;
 }
+static ParseStatus append_row(ParseString *s, const char *left, const char *right) {
+    ParseStatus r = parse_string_append(s, left, strlen(left));
+    if (!r)
+        r = parse_string_append(s, "  ", 2);
+    if (!r)
+        r = parse_string_append(s, right, strlen(right));
+    if (!r)
+        r = parse_string_append(s, "\n", 1);
+    return r;
+}
+static const char *lookup(Gui *g, const char *seq) {
+    ParseEditor *e = g->e;
+    const char *mode = parse_buffer_mode(parse_editor_view(e)->buffer);
+    const char *fallback = NULL;
+    for (size_t i = 0; i < e->bindings.len; i++) {
+        ParseBinding *b = parse_vector_at(&e->bindings, i);
+        if (strcmp(seq, b->sequence.data))
+            continue;
+        if (b->mode.len && !strcmp(mode, b->mode.data))
+            return parse_binding_command(e, b);
+        if (!b->mode.len)
+            fallback = parse_binding_command(e, b);
+    }
+    return fallback;
+}
+static void help_buffer(Gui *g, const char *cmd) {
+    ParseString s = {0};
+    ParseEditor *e = g->e;
+    ParseBuffer *origin = parse_editor_view(e)->buffer;
+    bool buffers = !strcmp(cmd, "list-buffers");
+    bool keys = !strcmp(cmd, "describe-bindings");
+    ParseStatus r = append_row(&s,
+                               buffers ? "Buffers"
+                               : keys  ? (e->desktop ? "Desktop shortcuts" : "Emacs shortcuts")
+                                       : "Commands",
+                               buffers ? "M-x select-buffer NUMBER"
+                                       : "C = Ctrl    M = Alt    S = Shift    Esc cancels");
+    if (!r && keys)
+        r = append_row(&s, "M-x desktop-keymap / emacs-keymap",
+                       "Switch shortcuts. M-x list-commands for all commands.");
+    if (!r && keys)
+        r = append_row(&s, "Ctrl + Plus / Minus / 0 / Wheel", "Zoom in / out / reset / zoom");
+    if (!r && keys)
+        r = append_row(&s, "Shift + movement", "Extend selection");
+    if (!r && keys)
+        r = append_row(&s, "Esc", "Cancel command or selection");
+    for (size_t i = 0; !r && i < (buffers ? e->buffers.len
+                                  : keys  ? e->bindings.len
+                                          : e->commands.len);
+         i++) {
+        if (buffers) {
+            ParseBuffer *b = *(ParseBuffer **)parse_vector_at(&e->buffers, i);
+            char index[48];
+            snprintf(index, sizeof index, "%c%zu%s", parse_editor_view(e)->buffer == b ? '>' : ' ',
+                     i + 1, parse_buffer_dirty(b) ? " *" : "");
+            const char *name = parse_buffer_name(b);
+            r = append_row(&s, index, *name ? name : "*scratch*");
+        } else if (keys) {
+            ParseBinding *b = parse_vector_at(&e->bindings, i);
+            const char *name = parse_binding_command(e, b);
+            if (name && lookup(g, b->sequence.data) == name)
+                r = append_row(&s, b->sequence.data, name);
+        } else {
+            ParseCommand *c = parse_vector_at(&e->commands, i);
+            r = append_row(&s, c->name, c->doc);
+        }
+    }
+    if (!keys && !buffers)
+        for (size_t i = 0; !r && i < sizeof extra / sizeof *extra; i++)
+            r = append_row(&s, extra[i].name, extra[i].doc);
+    if (!keys && !buffers)
+        for (size_t i = 0; !r && i < sizeof aliases / sizeof *aliases; i++)
+            r = append_row(&s, aliases[i].name, aliases[i].target);
+    if (!r)
+        r = parse_editor_output(e, buffers ? &g->listing : &g->help,
+                                buffers ? "*buffers*" : "*help*", s.data, s.len);
+    if (!r && origin != g->help && origin != g->listing)
+        g->return_buffer = parse_buffer_id(origin);
+    parse_string_destroy(&s);
+    report(g, r, "Esc returns to your document");
+}
+static void clipboard(Gui *g, const char *cmd) {
+    ParseView *v = parse_editor_view(g->e);
+    ParseBuffer *b = v->buffer;
+    if (!strcmp(cmd, "paste")) {
+        char *s = SDL_GetClipboardText();
+        if (s && *s)
+            report(g, parse_editor_insert(g->e, s, strlen(s)), NULL);
+        else
+            report(g, PARSE_OK, "Clipboard is empty");
+        SDL_free(s);
+        return;
+    }
+    size_t a = SDL_min(v->cursor, v->mark), z = SDL_max(v->cursor, v->mark);
+    if (!strcmp(cmd, "kill-line")) {
+        a = v->cursor;
+        z = parse_buffer_line_end(b, parse_buffer_line_at(b, a));
+        if (z <= a)
+            z = parse_buffer_next(b, a);
+    } else if (!v->selecting || a == z) {
+        report(g, PARSE_OK, "Select text first");
+        return;
+    }
+    if (z <= a)
+        return;
+    bool cut = strcmp(cmd, "copy-region") != 0;
+    if (cut && parse_buffer_generated(b)) {
+        report(g, PARSE_OK, "Read-only buffer");
+        return;
+    }
+    ParseString s = {0};
+    ParseStatus r = parse_buffer_copy(b, a, z - a, &s);
+    if (!r && !SDL_SetClipboardText(s.data))
+        r = PARSE_IO;
+    if (!r && cut) {
+        r = parse_editor_replace(g->e, a, z - a, "", 0);
+        if (!r)
+            v->selecting = false;
+    }
+    parse_string_destroy(&s);
+    report(g, r, cut ? "Cut" : "Copied");
+}
+static const char *argument_prompt(Gui *g, const char *cmd) {
+    if (!strcmp(cmd, "goto-line"))
+        return "Go to line: ";
+    if (!strcmp(cmd, "select-buffer"))
+        return "Buffer number: ";
+    if (!strcmp(cmd, "insert-text"))
+        return "Insert text: ";
+    if (!strcmp(cmd, "replace") || !strcmp(cmd, "replace-all"))
+        return "Find text: ";
+    if (!strcmp(cmd, "save-settings") && !g->e->portable_settings.len)
+        return "Settings path: ";
+    if ((!strcmp(cmd, "find-previous") || !strcmp(cmd, "find-next")) && !g->e->query.len)
+        return "Find text: ";
+    const GuiCommand *meta = gui_command(cmd);
+    return meta ? meta->prompt : NULL;
+}
 static void run(Gui *g, const char *cmd, const char *arg) {
     if (!cmd)
         return;
+    g->redraw = true;
+    g->follow = true;
+    cmd = canonical(g, cmd);
+    const char *prompt = argument_prompt(g, cmd);
+    if (prompt && (!arg || !*arg)) {
+        g->argument_label = prompt;
+        /* The previous prompt owns cmd for inline arguments. */
+        if (cmd != g->argument_command)
+            snprintf(g->argument_command, sizeof g->argument_command, "%s", cmd);
+        begin_prompt(g, PROMPT_ARGUMENT);
+        return;
+    }
+    if (!strcmp(cmd, "list-commands") || !strcmp(cmd, "describe-bindings") ||
+        !strcmp(cmd, "list-buffers")) {
+        help_buffer(g, cmd);
+        return;
+    }
+    if (!strcmp(cmd, "describe-key")) {
+        const char *name = lookup(g, arg);
+        report(g, PARSE_OK, name ? name : "Unbound key");
+        return;
+    }
+    if (!strcmp(cmd, "toggle-fullscreen")) {
+        bool on = (SDL_GetWindowFlags(g->window) & SDL_WINDOW_FULLSCREEN) != 0;
+        report(g, SDL_SetWindowFullscreen(g->window, !on) ? PARSE_OK : PARSE_IO, NULL);
+        return;
+    }
+    if (!strcmp(cmd, "page-up") || !strcmp(cmd, "page-down")) {
+        int count = (int)(g->rects[g->e->active].h / g->row_h) - 2;
+        if (count < 1)
+            count = 1;
+        int dir = !strcmp(cmd, "page-up") ? -1 : 1;
+        for (int i = 0; i < count; i++)
+            parse_editor_line_move(g->e, dir);
+        return;
+    }
+    if (!strcmp(cmd, "cancel"))
+        parse_editor_message(g->e, "");
     if (!strcmp(cmd, "execute-command")) {
         begin_prompt(g, PROMPT_COMMAND);
         return;
@@ -675,24 +957,9 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         report(g, PARSE_INVALID, NULL);
         return;
     }
-    if (!strcmp(cmd, "copy-region")) {
-        ParseView *v = parse_editor_view(g->e);
-        size_t a = v->mark < v->cursor ? v->mark : v->cursor,
-               z = v->mark > v->cursor ? v->mark : v->cursor;
-        ParseString s = {0};
-        if (v->selecting && parse_buffer_copy(v->buffer, a, z - a, &s) == PARSE_OK) {
-            SDL_SetClipboardText(s.data);
-            parse_editor_message(g->e, "Copied");
-        }
-        parse_string_destroy(&s);
-        return;
-    }
-    if (!strcmp(cmd, "paste")) {
-        char *s = SDL_GetClipboardText();
-        if (s) {
-            report(g, parse_editor_insert(g->e, s, strlen(s)), NULL);
-            SDL_free(s);
-        }
+    if (!strcmp(cmd, "copy-region") || !strcmp(cmd, "cut-region") || !strcmp(cmd, "kill-line") ||
+        !strcmp(cmd, "paste")) {
+        clipboard(g, cmd);
         return;
     }
     if (!strcmp(cmd, "eval-expression")) {
@@ -707,6 +974,7 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
     if (!strcmp(cmd, "describe-function")) {
+        arg = canonical(g, arg);
         for (size_t i = 0; i < g->e->commands.len; i++) {
             ParseCommand *c = parse_vector_at(&g->e->commands, i);
             if (!strcmp(c->name, arg)) {
@@ -714,7 +982,8 @@ static void run(Gui *g, const char *cmd, const char *arg) {
                 return;
             }
         }
-        report(g, PARSE_NOTFOUND, NULL);
+        const GuiCommand *found = gui_command(arg);
+        report(g, found ? PARSE_OK : PARSE_NOTFOUND, found ? found->doc : NULL);
         return;
     }
     if (!strcmp(cmd, "describe-variable")) {
@@ -774,10 +1043,7 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         if (!r)
             r = parse_package_plan(path.data, bar + 1, &plan);
         if (!r)
-            r = parse_editor_new(g->e, NULL);
-        if (!r)
-            r = parse_buffer_generate(parse_editor_view(g->e)->buffer, "*package-plan*", plan.data,
-                                      plan.len);
+            r = parse_editor_output(g->e, &g->plan, "*package-plan*", plan.data, plan.len);
         parse_string_destroy(&path);
         parse_string_destroy(&plan);
         report(g, r, "Plan only — packages not installed");
@@ -785,6 +1051,21 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     }
     if (!strcmp(cmd, "save-settings")) {
         report(g, parse_config_save(g->e, arg), "Settings saved");
+        return;
+    }
+    if ((!strcmp(cmd, "kill-buffer") || !strcmp(cmd, "quit-window")) &&
+        parse_buffer_generated(parse_editor_view(g->e)->buffer)) {
+        ParseBuffer *here = parse_editor_view(g->e)->buffer;
+        if (here == g->help || here == g->listing) {
+            for (size_t i = 0; i < g->e->buffers.len; i++) {
+                ParseBuffer *item = *(ParseBuffer **)parse_vector_at(&g->e->buffers, i);
+                if (parse_buffer_id(item) == g->return_buffer) {
+                    report(g, parse_editor_switch(g->e, i), "");
+                    return;
+                }
+            }
+        }
+        report(g, parse_editor_command(g->e, "previous-buffer", NULL), NULL);
         return;
     }
     if (!strcmp(cmd, "customize")) {
@@ -1014,7 +1295,11 @@ static void run(Gui *g, const char *cmd, const char *arg) {
 #endif
     bool quitting = !strcmp(cmd, "quit");
     ParseStatus r = parse_editor_command(g->e, cmd, arg);
-    if (r == PARSE_CONFLICT && quitting)
+    if (r == PARSE_NOTFOUND &&
+        (!strcmp(cmd, "search") || !strcmp(cmd, "find-next") || !strcmp(cmd, "find-previous") ||
+         !strcmp(cmd, "replace") || !strcmp(cmd, "replace-all")))
+        report(g, PARSE_OK, "No matches");
+    else if (r == PARSE_CONFLICT && quitting)
         begin_prompt(g, PROMPT_QUIT);
     else if (r == PARSE_CONFLICT && !strcmp(cmd, "save-buffer"))
         report(g, PARSE_OK,
@@ -1049,10 +1334,12 @@ static void submit(Gui *g) {
         break;
     }
     case PROMPT_OPEN:
-        run(g, "find-file", arg);
+        if (*arg)
+            run(g, "find-file", arg);
         break;
     case PROMPT_SAVE:
-        run(g, "save-buffer", arg);
+        if (*arg)
+            run(g, "save-buffer", arg);
         break;
     case PROMPT_SEARCH:
         run(g, "search", arg);
@@ -1066,6 +1353,26 @@ static void submit(Gui *g) {
     case PROMPT_VARIABLE:
         run(g, "describe-variable", arg);
         break;
+    case PROMPT_ARGUMENT:
+        if (!*arg)
+            break;
+        if (!strcmp(g->argument_command, "replace") ||
+            !strcmp(g->argument_command, "replace-all")) {
+            parse_string_destroy(&g->replacement);
+            g->replacement = s;
+            s = (ParseString){0};
+            begin_prompt(g, PROMPT_REPLACEMENT);
+        } else
+            run(g, g->argument_command, arg);
+        break;
+    case PROMPT_REPLACEMENT: {
+        ParseStatus status =
+            parse_replace_matches(g->e, g->replacement.data, g->replacement.len, arg,
+                                  !strcmp(g->argument_command, "replace-all"));
+        parse_string_destroy(&g->replacement);
+        report(g, status, NULL);
+        break;
+    }
     case PROMPT_QUIT:
         if (!strcmp(arg, "yes"))
             g->e->quit_requested = true;
@@ -1084,7 +1391,18 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         g->typed_at = 0;
     bool ctrl = (k->mod & SDL_KMOD_CTRL) != 0, alt = (k->mod & SDL_KMOD_ALT) != 0,
          shift = (k->mod & SDL_KMOD_SHIFT) != 0;
-    if (c == SDLK_ESCAPE || (ctrl && c == SDLK_G)) {
+    if (c == SDLK_LCTRL || c == SDLK_RCTRL || c == SDLK_LSHIFT || c == SDLK_RSHIFT ||
+        c == SDLK_LALT || c == SDLK_RALT || c == SDLK_LGUI || c == SDLK_RGUI)
+        return;
+    if (c == SDLK_ESCAPE ||
+        (ctrl && c == SDLK_G && (g->prompt != PROMPT_NONE || g->e->pending_keys.len))) {
+        ParseBuffer *here = parse_editor_view(g->e)->buffer;
+        if (g->prompt == PROMPT_NONE && !g->e->pending_keys.len &&
+            (here == g->help || here == g->listing)) {
+            run(g, "quit-window", NULL);
+            return;
+        }
+        parse_string_destroy(&g->replacement);
         g->prompt = PROMPT_NONE;
         parse_string_destroy(&g->input);
         run(g, "cancel", NULL);
@@ -1095,7 +1413,22 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
             submit(g);
             return;
         }
-        if (c == SDLK_BACKSPACE && g->input.len) {
+        if (ctrl && c == SDLK_V) {
+            char *value = SDL_GetClipboardText();
+            if (value) {
+                size_t len = strcspn(value, "\r\n");
+                if (parse_utf8_valid(value, len))
+                    parse_string_append(&g->input, value, len);
+                SDL_free(value);
+            }
+            g->page_start = 0;
+            g->candidate = 0;
+        } else if (ctrl && c == SDLK_U) {
+            parse_string_destroy(&g->input);
+            g->page_start = 0;
+            g->candidate = 0;
+        } else if (c == SDLK_BACKSPACE && g->input.len) {
+            g->page_start = 0;
             size_t n = parse_utf8_last_cluster(g->input.data, g->input.len);
             g->input.len = n;
             g->input.data[n] = 0;
@@ -1103,124 +1436,114 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         } else if (g->prompt == PROMPT_COMMAND) {
             const char *items[6];
             size_t n = candidates(g, items, 6);
-            if (c == SDLK_DOWN && n)
-                g->candidate = (g->candidate + 1) % (int)n;
-            else if (c == SDLK_UP && n)
-                g->candidate = (g->candidate + (int)n - 1) % (int)n;
-            else if (c == SDLK_TAB && n)
-                parse_string_set(&g->input, items[g->candidate < (int)n ? g->candidate : 0],
-                                 strlen(items[g->candidate < (int)n ? g->candidate : 0]));
+            if (n && (c == SDLK_DOWN || c == SDLK_UP || c == SDLK_PAGEDOWN || c == SDLK_PAGEUP)) {
+                size_t at = g->page_start + (size_t)g->candidate;
+                size_t delta = (c == SDLK_DOWN || c == SDLK_UP) ? 1 : 6;
+                if (c == SDLK_DOWN || c == SDLK_PAGEDOWN)
+                    at = (at + delta) % g->total_matches;
+                else
+                    at = (at + g->total_matches - delta % g->total_matches) % g->total_matches;
+                g->page_start = at - at % 6;
+                g->candidate = (int)(at % 6);
+            } else if (c == SDLK_TAB && n) {
+                const char *item = items[g->candidate < (int)n ? g->candidate : 0];
+                parse_string_set(&g->input, item, strlen(item));
+                g->candidate = 0;
+                g->page_start = 0;
+            }
         }
         g->redraw = true;
         return;
     }
     if (!ctrl && !alt && !g->e->pending_keys.len && settings_key(g, c))
         return;
-    if (ctrl && shift && c == SDLK_C) {
-        run(g, "copy-region", NULL);
-        return;
-    }
-    if (ctrl && shift && c == SDLK_V) {
-        run(g, "paste", NULL);
-        return;
-    }
-    if (ctrl || alt || g->e->pending_keys.len || (c >= SDLK_F1 && c <= SDLK_F12)) {
-        char seq[64], keyname[32];
-        const char *raw = SDL_GetKeyName(c);
-        if (c == SDLK_SPACE)
-            raw = "Space";
-        if (alt && c == SDLK_SEMICOLON && shift)
-            raw = ":";
-        snprintf(keyname, sizeof keyname, "%s", raw);
-        if (strlen(keyname) == 1 && keyname[0] != ':')
-            keyname[0] = (char)tolower((unsigned char)keyname[0]);
-        snprintf(seq, sizeof seq, "%s%s%s%s", ctrl ? "C-" : "", alt ? "M-" : "",
-                 shift && ctrl ? "S-" : "", keyname);
-        bool handled = false;
-        const char *cmd = NULL;
-        ParseStatus r = parse_editor_key(g->e, seq, &handled, &cmd);
-        if (r) {
-            report(g, r, NULL);
+    if (!ctrl && !alt && !g->e->pending_keys.len &&
+        parse_editor_view(g->e)->buffer == g->directory.buffer) {
+        if (c == SDLK_F5 || c == SDLK_BACKSPACE) {
+            run(g, c == SDLK_F5 ? "directory-refresh" : "directory-parent", NULL);
             return;
         }
-        if (handled) {
-            if (!ctrl && !alt && strlen(keyname) == 1)
-                snprintf(g->suppress, sizeof g->suppress, "%c", keyname[0]);
-            if (cmd)
-                run(g, cmd, NULL);
-            g->redraw = true;
-            return;
-        }
-        if (ctrl || alt)
-            return;
-    }
-    if ((c == SDLK_F5 || c == SDLK_BACKSPACE) &&
-        parse_editor_view(g->e)->buffer == g->directory.buffer) {
-        run(g, c == SDLK_F5 ? "directory-refresh" : "directory-parent", NULL);
-        return;
-    }
-    if ((c == SDLK_RETURN || c == SDLK_KP_ENTER) &&
-        parse_editor_view(g->e)->buffer == g->directory.buffer) {
-        ParseView *v = parse_editor_view(g->e);
-        const ParseDirectoryEntry *entry =
-            parse_directory_entry(&g->directory, parse_buffer_line_at(v->buffer, v->cursor));
-        if (entry) {
-            ParseString path = {0};
-            if (!parse_string_append(&path, entry->path.data, entry->path.len)) {
-                if (entry->type == SDL_PATHTYPE_DIRECTORY)
-                    report(g, parse_directory_open(&g->directory, g->e, path.data), NULL);
-                else
-                    report(g, parse_editor_new(g->e, path.data), NULL);
+        if (c == SDLK_RETURN || c == SDLK_KP_ENTER) {
+            ParseView *v = parse_editor_view(g->e);
+            const ParseDirectoryEntry *entry =
+                parse_directory_entry(&g->directory, parse_buffer_line_at(v->buffer, v->cursor));
+            if (entry) {
+                ParseString path = {0};
+                if (!parse_string_append(&path, entry->path.data, entry->path.len)) {
+                    if (entry->type == SDL_PATHTYPE_DIRECTORY)
+                        report(g, parse_directory_open(&g->directory, g->e, path.data), NULL);
+                    else
+                        report(g, parse_editor_new(g->e, path.data), NULL);
+                }
+                parse_string_destroy(&path);
             }
-            parse_string_destroy(&path);
+            return;
         }
+    }
+    if (ctrl && (c == SDLK_EQUALS || c == SDLK_PLUS || c == SDLK_KP_PLUS)) {
+        c = SDLK_EQUALS;
+        shift = false;
+    } else if (ctrl && (c == SDLK_MINUS || c == SDLK_KP_MINUS)) {
+        c = SDLK_MINUS;
+        shift = false;
+    } else if (ctrl && c == SDLK_KP_0)
+        c = SDLK_0;
+    else if (c == SDLK_KP_ENTER)
+        c = SDLK_RETURN;
+    bool moving = c == SDLK_LEFT || c == SDLK_RIGHT || c == SDLK_UP || c == SDLK_DOWN ||
+                  c == SDLK_HOME || c == SDLK_END || c == SDLK_PAGEUP || c == SDLK_PAGEDOWN;
+    bool special = moving || c == SDLK_DELETE || c == SDLK_BACKSPACE || c == SDLK_INSERT ||
+                   c == SDLK_RETURN || c == SDLK_TAB || (c >= SDLK_F1 && c <= SDLK_F12);
+    if (!ctrl && !alt && !special && !g->e->pending_keys.len)
+        return;
+    g->typed_at = 0;
+    char seq[64], keyname[32];
+    const char *raw = SDL_GetKeyName(c);
+    if (c == SDLK_SPACE)
+        raw = "Space";
+    if (c == SDLK_PAGEUP)
+        raw = "PageUp";
+    if (c == SDLK_PAGEDOWN)
+        raw = "PageDown";
+    if (alt && shift) {
+        if (c == SDLK_SEMICOLON)
+            raw = ":";
+        if (c == SDLK_COMMA)
+            raw = "<";
+        if (c == SDLK_PERIOD)
+            raw = ">";
+        if (c == SDLK_5)
+            raw = "%";
+    }
+    snprintf(keyname, sizeof keyname, "%s", raw);
+    if (strlen(keyname) == 1)
+        keyname[0] = (char)tolower((unsigned char)keyname[0]);
+    bool shifted = shift && !moving && !alt;
+    snprintf(seq, sizeof seq, "%s%s%s%s", ctrl ? "C-" : "", alt ? "M-" : "", shifted ? "S-" : "",
+             keyname);
+    bool handled = false;
+    const char *cmd = NULL;
+    ParseStatus r = parse_editor_key(g->e, seq, &handled, &cmd);
+    if (r) {
+        report(g, r, NULL);
         return;
     }
-    ParseView *v = parse_editor_view(g->e);
-    bool moving = c == SDLK_LEFT || c == SDLK_RIGHT || c == SDLK_UP || c == SDLK_DOWN ||
-                  c == SDLK_HOME || c == SDLK_END;
-    if (moving && shift && !v->selecting) {
-        v->mark = v->cursor;
-        v->selecting = true;
-    } else if (moving && !shift)
-        v->selecting = false;
-    switch (c) {
-    case SDLK_LEFT:
-        run(g, "backward-char", NULL);
-        break;
-    case SDLK_RIGHT:
-        run(g, "forward-char", NULL);
-        break;
-    case SDLK_UP:
-        run(g, "previous-line", NULL);
-        break;
-    case SDLK_DOWN:
-        run(g, "next-line", NULL);
-        break;
-    case SDLK_HOME:
-        run(g, "beginning-of-line", NULL);
-        break;
-    case SDLK_END:
-        run(g, "end-of-line", NULL);
-        break;
-    case SDLK_BACKSPACE:
-        run(g, "backward-delete-char", NULL);
-        break;
-    case SDLK_DELETE:
-        run(g, "delete-char", NULL);
-        break;
-    case SDLK_RETURN:
-    case SDLK_KP_ENTER: {
-        const char *s = parse_buffer_crlf(v->buffer) ? "\r\n" : "\n";
-        report(g, parse_editor_insert(g->e, s, strlen(s)), NULL);
-        break;
+    if (!handled)
+        return;
+    if (!ctrl && !alt && strlen(keyname) == 1)
+        snprintf(g->suppress, sizeof g->suppress, "%c", keyname[0]);
+    if (cmd) {
+        ParseView *v = parse_editor_view(g->e);
+        if (moving && !alt) {
+            if (shift && !v->selecting) {
+                v->mark = v->cursor;
+                v->selecting = true;
+            } else if (!shift)
+                v->selecting = false;
+        }
+        run(g, cmd, NULL);
     }
-    case SDLK_TAB:
-        report(g, parse_editor_insert(g->e, "    ", 4), NULL);
-        break;
-    default:
-        break;
-    }
+    g->redraw = true;
 }
 static void event(Gui *g, SDL_Event *ev) {
     switch (ev->type) {
@@ -1239,6 +1562,8 @@ static void event(Gui *g, SDL_Event *ev) {
         g->redraw = true;
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
+        g->dragging = false;
+        g->wheel_zoom = 0;
         g->typed_at = 0;
         parse_string_destroy(&g->preedit);
         g->redraw = true;
@@ -1275,6 +1600,7 @@ static void event(Gui *g, SDL_Event *ev) {
         }
         if (g->prompt != PROMPT_NONE) {
             parse_string_append(&g->input, ev->text.text, strlen(ev->text.text));
+            g->page_start = 0;
             g->candidate = 0;
             g->redraw = true;
         } else {
@@ -1288,7 +1614,17 @@ static void event(Gui *g, SDL_Event *ev) {
         break;
     case SDL_EVENT_MOUSE_WHEEL: {
         ParseView *v = parse_editor_view(g->e);
-        int n = (int)(ev->wheel.y * 3.0f);
+        float amount = ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev->wheel.y : ev->wheel.y;
+        if (SDL_GetModState() & SDL_KMOD_CTRL) {
+            g->wheel_zoom += amount;
+            int steps = (int)SDL_clamp(g->wheel_zoom, -40.0f, 40.0f);
+            g->wheel_zoom -= (float)steps;
+            for (int j = 0; j < abs(steps); j++)
+                run(g, steps > 0 ? "zoom-in" : "zoom-out", NULL);
+            break;
+        }
+        g->wheel_zoom = 0;
+        int n = (int)(amount * 3.0f);
         if (n > 0) {
             size_t k = (size_t)n;
             v->top_line = k > v->top_line ? 0 : v->top_line - k;
@@ -1299,12 +1635,25 @@ static void event(Gui *g, SDL_Event *ev) {
         g->redraw = true;
         break;
     }
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (ev->button.button == SDL_BUTTON_LEFT)
+            g->dragging = false;
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+        bool motion = ev->type == SDL_EVENT_MOUSE_MOTION;
+        if (g->prompt != PROMPT_NONE ||
+            (motion ? (!g->dragging || !(ev->motion.state & SDL_BUTTON_LMASK))
+                    : ev->button.button != SDL_BUTTON_LEFT))
+            break;
         g->typed_at = 0;
-        float x = ev->button.x / (float)g->scale, y = ev->button.y / (float)g->scale;
+        float x = (motion ? ev->motion.x : ev->button.x) / (float)g->scale,
+              y = (motion ? ev->motion.y : ev->button.y) / (float)g->scale;
         for (int i = 0; i < g->e->view_count; i++) {
             SDL_FRect r = g->rects[i];
             if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h - g->row_h) {
+                if (motion && g->e->active != i)
+                    break;
                 g->e->active = i;
                 ParseView *v = parse_editor_view(g->e);
                 size_t line = min_size(v->top_line + (size_t)((y - r.y) / g->row_h),
@@ -1315,8 +1664,21 @@ static void event(Gui *g, SDL_Event *ev) {
                 ParseString visible = {0};
                 float origin = r.x + gutter;
                 if (visible_line(g, v, r, line, &p, end, &visible, &origin)) {
-                    v->cursor = hit_test(g, v, p, &visible, x - origin);
-                    v->selecting = false;
+                    size_t pos = hit_test(g, v, p, &visible, x - origin);
+                    if (motion || (SDL_GetModState() & SDL_KMOD_SHIFT)) {
+                        if (!motion && !v->selecting)
+                            v->mark = v->cursor;
+                        v->cursor = pos;
+                        v->selecting = v->mark != pos;
+                    } else {
+                        v->mark = v->cursor = pos;
+                        v->selecting = false;
+                        if (ev->button.clicks == 2)
+                            run(g, "select-word", NULL);
+                        if (ev->button.clicks >= 3)
+                            run(g, "select-line", NULL);
+                    }
+                    g->dragging = true;
                 }
                 parse_string_destroy(&visible);
                 g->redraw = true;
@@ -1328,6 +1690,123 @@ static void event(Gui *g, SDL_Event *ev) {
     default:
         break;
     }
+}
+/* Use an isolated editor so startup extensions cannot override the test keys. */
+static void test_press(Gui *g, SDL_Keycode code, SDL_Keymod mods) {
+    SDL_Event ev = {.key = {.type = SDL_EVENT_KEY_DOWN, .key = code, .mod = mods}};
+    event(g, &ev);
+}
+static void test_submit(Gui *g, const char *s) {
+    SDL_Event ev = {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = s}};
+    event(g, &ev);
+    test_press(g, SDLK_RETURN, 0);
+}
+static bool check_shortcuts(void) {
+    ParseEditor e;
+    if (parse_editor_init(&e))
+        return false;
+    Gui gui = {.e = &e, .row_h = 16, .char_w = 8, .scale = 1}, *g = &gui;
+    ParseView *v = parse_editor_view(&e);
+    SDL_Keymod mods = SDL_GetModState();
+    bool ok = false;
+#define EXPECT(x)                                                                                  \
+    do {                                                                                           \
+        if (!(x)) {                                                                                \
+            fprintf(stderr, "Shortcut check failed at %d: %s\n", __LINE__, #x);                    \
+            goto finish;                                                                           \
+        }                                                                                          \
+    } while (0)
+    test_press(g, SDLK_EQUALS, SDL_KMOD_CTRL | SDL_KMOD_SHIFT);
+    EXPECT(e.font_size == 17);
+    test_press(g, SDLK_KP_MINUS, SDL_KMOD_CTRL);
+    EXPECT(e.font_size == 16);
+    test_press(g, SDLK_KP_PLUS, SDL_KMOD_CTRL);
+    EXPECT(e.font_size == 17);
+    test_press(g, SDLK_0, SDL_KMOD_CTRL);
+    EXPECT(e.font_size == 16);
+    SDL_SetModState(SDL_KMOD_CTRL);
+    SDL_Event wheel = {.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .y = 0.5f}};
+    event(g, &wheel);
+    event(g, &wheel);
+    EXPECT(e.font_size == 17);
+    wheel.wheel.y = -1;
+    event(g, &wheel);
+    EXPECT(e.font_size == 16);
+    SDL_SetModState(0);
+    test_press(g, SDLK_X, SDL_KMOD_CTRL);
+    test_press(g, SDLK_LCTRL, SDL_KMOD_CTRL);
+    test_press(g, SDLK_S, SDL_KMOD_CTRL);
+    EXPECT(g->prompt == PROMPT_SAVE);
+    test_press(g, SDLK_ESCAPE, 0);
+    test_press(g, SDLK_X, SDL_KMOD_ALT);
+    test_press(g, SDLK_PAGEDOWN, 0);
+    EXPECT(g->prompt == PROMPT_COMMAND && g->page_start == 6);
+    test_submit(g, "goto-line ");
+    EXPECT(g->prompt == PROMPT_ARGUMENT);
+    test_submit(g, "1");
+    EXPECT(g->prompt == PROMPT_NONE);
+    test_press(g, SDLK_X, SDL_KMOD_ALT);
+    test_submit(g, "desktop-keymap");
+    EXPECT(e.desktop);
+    EXPECT(!parse_editor_insert(&e, "one two one", 11));
+    test_press(g, SDLK_HOME, SDL_KMOD_CTRL);
+    test_press(g, SDLK_RIGHT, SDL_KMOD_CTRL | SDL_KMOD_SHIFT);
+    EXPECT(v->selecting && v->cursor == 3 && v->mark == 0);
+    if (!strcmp(SDL_GetCurrentVideoDriver(), "dummy")) {
+        test_press(g, SDLK_X, SDL_KMOD_CTRL);
+        EXPECT(parse_buffer_size(v->buffer) == 8);
+        test_press(g, SDLK_V, SDL_KMOD_CTRL);
+        EXPECT(parse_buffer_size(v->buffer) == 11);
+    }
+    test_press(g, SDLK_H, SDL_KMOD_CTRL | SDL_KMOD_SHIFT);
+    EXPECT(g->prompt == PROMPT_ARGUMENT);
+    test_submit(g, "one");
+    EXPECT(g->prompt == PROMPT_REPLACEMENT);
+    test_submit(g, "1");
+    EXPECT(parse_buffer_size(v->buffer) == 7);
+    test_press(g, SDLK_Z, SDL_KMOD_CTRL);
+    EXPECT(parse_buffer_size(v->buffer) == 11);
+    test_press(g, SDLK_A, SDL_KMOD_CTRL);
+    EXPECT(v->selecting && v->cursor == 11 && v->mark == 0);
+    test_press(g, SDLK_F, SDL_KMOD_CTRL);
+    EXPECT(g->prompt == PROMPT_SEARCH);
+    test_submit(g, "one");
+    EXPECT(v->cursor == 3);
+    test_press(g, SDLK_F3, 0);
+    EXPECT(v->cursor == 11);
+    test_press(g, SDLK_F3, SDL_KMOD_SHIFT);
+    EXPECT(v->cursor == 3);
+    test_press(g, SDLK_F1, 0);
+    EXPECT(g->help && parse_buffer_find(g->help, 0, "zoom-in", 7) != SIZE_MAX);
+    test_press(g, SDLK_ESCAPE, 0);
+    EXPECT(parse_buffer_size(v->buffer) == 11);
+    test_press(g, SDLK_F12, 0);
+    EXPECT(!e.desktop);
+    test_press(g, SDLK_X, SDL_KMOD_ALT);
+    test_submit(g, "list-commands");
+    EXPECT(parse_buffer_find(g->help, 0, "replace-all", 11) != SIZE_MAX);
+    for (size_t i = 0; i < e.bindings.len; i++) {
+        ParseBinding *binding = parse_vector_at(&e.bindings, i);
+        for (int profile = 0; profile < 2; profile++) {
+            e.desktop = profile != 0;
+            const char *name = parse_binding_command(&e, binding);
+            if (!name)
+                continue;
+#ifndef PARSE_HAVE_SCHEME
+            if (!strcmp(name, "eval-expression"))
+                continue;
+#endif
+            EXPECT(parse_buffer_find(g->help, 0, name, strlen(name)) != SIZE_MAX);
+        }
+    }
+    ok = true;
+finish:
+    SDL_SetModState(mods);
+    parse_string_destroy(&g->input);
+    parse_string_destroy(&g->replacement);
+    parse_editor_destroy(&e);
+#undef EXPECT
+    return ok;
 }
 int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     SDL_SetAppMetadata("Parse", PARSE_VERSION, "io.github.InsAnKiNg99.Parse");
@@ -1370,10 +1849,18 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
 #endif
     parse_native_init(&g.native, e);
     SDL_StartTextInput(g.window);
+    if (!smoke && !e->message.len)
+        parse_editor_message(
+            e, e->desktop ? "Desktop keys    F1 shortcuts    Alt+X commands    F12 Emacs keys"
+                          : "Emacs keys    F1 shortcuts    Alt+X commands    F12 desktop keys");
     g.verify_frame = smoke;
     draw(&g);
     int exit_code = 0;
     if (smoke) {
+        if (!check_shortcuts())
+            exit_code = 1;
+        else
+            puts("Shortcut and M-x checks passed");
 #ifdef PARSE_HAVE_TTF
         if (g.text.primary) {
             Uint64 draws = g.text.draws, hits = g.text.hits;
@@ -1462,6 +1949,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             float margin = e->numbers == PARSE_NUMBERS_OFF ? 8 : 7 * g.char_w;
             SDL_Event click = {
                 .button = {.type = SDL_EVENT_MOUSE_BUTTON_DOWN,
+                           .button = SDL_BUTTON_LEFT,
                            .x = (g.rects[e->active].x + margin + width(&g, combined, 3) * 0.85f) *
                                 (float)g.scale,
                            .y = (g.rects[e->active].y + 2) * (float)g.scale}};
@@ -1510,6 +1998,10 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             g.preview_id = parse_buffer_id(g.packages);
             run(&g, "eval-buffer", NULL);
             run(&g, "package-activate", NULL);
+            if (g.prompt != PROMPT_ARGUMENT)
+                exit_code = 1;
+            SDL_KeyboardEvent esc = {.key = SDLK_ESCAPE};
+            key(&g, &esc);
             if (e->numbers != PARSE_NUMBERS_OFF)
                 exit_code = 1;
             run(&g, "package-activate", "yes");
@@ -1595,6 +2087,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     SDL_StopTextInput(g.window);
     parse_string_destroy(&g.input);
     parse_string_destroy(&g.preedit);
+    parse_string_destroy(&g.replacement);
 #ifdef PARSE_HAVE_TTF
     text_close(&g.text);
     TTF_Quit();

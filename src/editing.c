@@ -1,0 +1,461 @@
+#include "parse/editor.h"
+#include "utf8proc.h"
+#include <stdlib.h>
+#include <string.h>
+
+static bool is(ParseEditor *e, const char *name) { return !strcmp(e->active_command, name); }
+static ParseStatus zoom(ParseEditor *e, const char *arg) {
+    (void)arg;
+    int size = is(e, "zoom-reset") ? 16 : e->font_size + (is(e, "zoom-in") ? 1 : -1);
+    e->font_size = size < 8 ? 8 : size > 48 ? 48 : size;
+    char msg[48];
+    snprintf(msg, sizeof msg, "Font size %d", e->font_size);
+    parse_editor_message(e, msg);
+    return PARSE_OK;
+}
+static ParseStatus keys(ParseEditor *e, const char *arg) {
+    (void)arg;
+    e->desktop = is(e, "toggle-keymap") ? !e->desktop : is(e, "desktop-keymap");
+    parse_editor_message(e, e->desktop ? "Desktop shortcuts active. F1 for help"
+                                       : "Emacs shortcuts active. F1 for help");
+    return PARSE_OK;
+}
+static ParseStatus number(const char *arg, size_t max, size_t *index) {
+    if (!arg || !*arg || strspn(arg, "0123456789") != strlen(arg))
+        return PARSE_INVALID;
+    unsigned long long n = strtoull(arg, NULL, 10);
+    if (!n || n > max)
+        return PARSE_INVALID;
+    *index = (size_t)n - 1;
+    return PARSE_OK;
+}
+static ParseStatus jump(ParseEditor *e, const char *arg) {
+    ParseView *v = parse_editor_view(e);
+    ParseBuffer *b = v->buffer;
+    if (is(e, "select-all") || is(e, "mark-whole-buffer")) {
+        v->mark = 0;
+        v->selecting = true;
+        v->cursor = parse_buffer_size(b);
+    } else if (is(e, "select-line")) {
+        size_t line = parse_buffer_line_at(b, v->cursor);
+        v->mark = parse_buffer_line_start(b, line);
+        v->selecting = true;
+        v->cursor = parse_buffer_line_start(b, line + 1);
+    } else if (is(e, "goto-line")) {
+        size_t n;
+        if (number(arg, parse_buffer_line_count(b), &n))
+            return PARSE_INVALID;
+        v->cursor = parse_buffer_line_start(b, n);
+        v->selecting = false;
+    } else if (is(e, "beginning-of-buffer"))
+        v->cursor = 0;
+    else
+        v->cursor = parse_buffer_size(b);
+    return PARSE_OK;
+}
+static bool word_at(ParseBuffer *b, size_t p) {
+    if (p >= parse_buffer_size(b))
+        return false;
+    utf8proc_uint8_t bytes[4];
+    size_t n = parse_buffer_size(b) - p;
+    if (n > 4)
+        n = 4;
+    for (size_t i = 0; i < n; i++)
+        bytes[i] = (unsigned char)parse_buffer_byte(b, p + i);
+    utf8proc_int32_t cp;
+    if (utf8proc_iterate(bytes, (utf8proc_ssize_t)n, &cp) < 0)
+        return false;
+    utf8proc_category_t c = utf8proc_category(cp);
+    return (c >= UTF8PROC_CATEGORY_LU && c <= UTF8PROC_CATEGORY_NO) || c == UTF8PROC_CATEGORY_PC;
+}
+static size_t word_edge(ParseBuffer *b, size_t p, bool back, bool skip) {
+    size_t end = parse_buffer_size(b);
+    while (back ? p > 0 : p < end) {
+        size_t next = back ? parse_buffer_prev(b, p) : parse_buffer_next(b, p);
+        bool letter = word_at(b, back ? next : p);
+        if (!letter && !skip)
+            break;
+        if (letter)
+            skip = false;
+        p = next;
+    }
+    return p;
+}
+static ParseStatus word(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseView *v = parse_editor_view(e);
+    if (is(e, "select-word")) {
+        v->mark = word_edge(v->buffer, v->cursor, true, false);
+        v->cursor = word_edge(v->buffer, v->cursor, false, false);
+        v->selecting = v->cursor != v->mark;
+        return PARSE_OK;
+    }
+    bool del = is(e, "delete-word") || is(e, "backward-delete-word");
+    if (del && v->selecting && v->mark != v->cursor)
+        return parse_editor_insert(e, "", 0);
+    size_t to = word_edge(v->buffer, v->cursor, !strncmp(e->active_command, "backward", 8), true);
+    if (!del) {
+        v->cursor = to;
+        return PARSE_OK;
+    }
+    if (to == v->cursor)
+        return PARSE_OK;
+    size_t a = to < v->cursor ? to : v->cursor, z = to > v->cursor ? to : v->cursor;
+    ParseStatus r = parse_editor_replace(e, a, z - a, "", 0);
+    if (!r)
+        v->selecting = false;
+    return r;
+}
+static ParseStatus line_edit(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseView *v = parse_editor_view(e);
+    ParseBuffer *b = v->buffer;
+    size_t line = parse_buffer_line_at(b, v->cursor), a = parse_buffer_line_start(b, line),
+           z = parse_buffer_line_end(b, line), next = parse_buffer_line_start(b, line + 1);
+    const char *nl = parse_buffer_crlf(b) ? "\r\n" : "\n";
+    if (is(e, "newline"))
+        return parse_editor_insert(e, nl, strlen(nl));
+    if (is(e, "delete-line")) {
+        if (next == z && line)
+            a = parse_buffer_line_end(b, line - 1);
+        ParseStatus r = parse_editor_replace(e, a, next - a, "", 0);
+        if (!r) {
+            v->selecting = false;
+            v->cursor = a;
+        }
+        return r;
+    }
+    if (is(e, "duplicate-line")) {
+        ParseString text = {0};
+        ParseStatus r = parse_string_append(&text, nl, strlen(nl));
+        for (size_t i = a; !r && i < z; i++) {
+            char c = parse_buffer_byte(b, i);
+            r = parse_string_append(&text, &c, 1);
+        }
+        size_t col = v->cursor - a;
+        if (!r)
+            r = parse_editor_replace(e, z, 0, text.data, text.len);
+        if (!r) {
+            v->cursor = z + strlen(nl) + col;
+            v->selecting = false;
+        }
+        parse_string_destroy(&text);
+        return r;
+    }
+    bool out = is(e, "outdent");
+    if (!out && (!v->selecting || v->mark == v->cursor))
+        return parse_editor_insert(e, "    ", 4);
+    bool selected = v->selecting && v->mark != v->cursor;
+    if (selected) {
+        size_t lo = v->cursor < v->mark ? v->cursor : v->mark,
+               hi = v->cursor > v->mark ? v->cursor : v->mark;
+        a = parse_buffer_line_start(b, parse_buffer_line_at(b, lo));
+        next = parse_buffer_line_start(b, parse_buffer_line_at(b, hi - 1) + 1);
+    }
+    ParseString result = {0};
+    ParseStatus r = PARSE_OK;
+    for (size_t i = a; !r && i < next;) {
+        if (!out)
+            r = parse_string_append(&result, "    ", 4);
+        else if (parse_buffer_byte(b, i) == '\t')
+            i++;
+        else
+            for (int j = 0; j < 4 && i < next && parse_buffer_byte(b, i) == ' '; j++)
+                i++;
+        while (!r && i < next) {
+            char c = parse_buffer_byte(b, i++);
+            r = parse_string_append(&result, &c, 1);
+            if (c == '\n')
+                break;
+        }
+    }
+    size_t old = v->cursor;
+    if (!r && (!out || result.len != next - a)) {
+        r = parse_editor_replace(e, a, next - a, result.data, result.len);
+        if (!r && selected) {
+            v->mark = a;
+            v->cursor = a + result.len;
+            v->selecting = true;
+        } else if (!r) {
+            size_t removed = next - a - result.len;
+            v->cursor = old > a + removed ? old - removed : a;
+            v->selecting = false;
+        }
+    }
+    parse_string_destroy(&result);
+    return r;
+}
+static ParseStatus change_case(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseView *v = parse_editor_view(e);
+    if (!v->selecting || v->cursor == v->mark)
+        return PARSE_INVALID;
+    size_t a = v->cursor < v->mark ? v->cursor : v->mark,
+           z = v->cursor > v->mark ? v->cursor : v->mark;
+    ParseString src = {0}, dst = {0};
+    ParseStatus r = parse_buffer_copy(v->buffer, a, z - a, &src);
+    for (size_t i = 0; !r && i < src.len;) {
+        utf8proc_int32_t cp;
+        utf8proc_uint8_t bytes[4];
+        utf8proc_ssize_t n = utf8proc_iterate((const utf8proc_uint8_t *)src.data + i,
+                                              (utf8proc_ssize_t)(src.len - i), &cp);
+        if (n <= 0) {
+            r = PARSE_INVALID;
+            break;
+        }
+        i += (size_t)n;
+        cp = is(e, "upcase-region") ? utf8proc_toupper(cp) : utf8proc_tolower(cp);
+        n = utf8proc_encode_char(cp, bytes);
+        r = parse_string_append(&dst, (const char *)bytes, (size_t)n);
+    }
+    if (!r)
+        r = parse_editor_replace(e, a, z - a, dst.data, dst.len);
+    if (!r) {
+        v->mark = a;
+        v->cursor = a + dst.len;
+    }
+    parse_string_destroy(&src);
+    parse_string_destroy(&dst);
+    return r;
+}
+static ParseStatus find_more(ParseEditor *e, const char *arg) {
+    if (arg && *arg) {
+        ParseStatus r = parse_string_set(&e->query, arg, strlen(arg));
+        if (r)
+            return r;
+    }
+    if (!e->query.len)
+        return PARSE_INVALID;
+    if (!is(e, "find-previous"))
+        return parse_editor_command(e, "search", e->query.data);
+    ParseView *v = parse_editor_view(e);
+    ParseBuffer *b = v->buffer;
+    size_t limit = v->selecting && v->mark < v->cursor ? v->mark : v->cursor, last = SIZE_MAX,
+           prior = SIZE_MAX;
+    for (size_t from = 0;;) {
+        size_t p = parse_buffer_find(b, from, e->query.data, e->query.len);
+        if (p == SIZE_MAX)
+            break;
+        if (p + e->query.len <= limit)
+            prior = p;
+        last = p;
+        from = p + 1;
+    }
+    if (prior == SIZE_MAX)
+        prior = last;
+    if (prior == SIZE_MAX)
+        return PARSE_NOTFOUND;
+    v->mark = parse_buffer_snap(b, prior, false);
+    v->cursor = parse_buffer_snap(b, prior + e->query.len, true);
+    v->selecting = true;
+    return PARSE_OK;
+}
+static ParseStatus replace_text(ParseEditor *e, const char *arg) {
+    const char *sep = arg ? strchr(arg, '|') : NULL;
+    if (!sep || sep == arg)
+        return PARSE_INVALID;
+    return parse_replace_matches(e, arg, (size_t)(sep - arg), sep + 1, is(e, "replace-all"));
+}
+ParseStatus parse_replace_matches(ParseEditor *e, const char *arg, size_t len, const char *with,
+                                  bool all) {
+    if (!arg || !len || !with || !parse_utf8_valid(arg, len))
+        return PARSE_INVALID;
+    size_t replacement = strlen(with);
+    ParseView *v = parse_editor_view(e);
+    ParseBuffer *b = v->buffer;
+    size_t start = all ? 0 : (v->selecting && v->mark < v->cursor ? v->mark : v->cursor);
+    ParseString src = {0}, result = {0};
+    ParseStatus r = parse_buffer_copy(b, 0, parse_buffer_size(b), &src);
+    size_t first = SIZE_MAX, end = 0, count = 0;
+    for (size_t from = start; !r;) {
+        size_t p = parse_buffer_find(b, from, arg, len);
+        if (!all && p == SIZE_MAX && start) {
+            start = from = 0;
+            continue;
+        }
+        if (p == SIZE_MAX)
+            break;
+        /* Walk forward once even for thousands of matches on a Unicode line. */
+        size_t a = from;
+        while (a < p) {
+            size_t following = parse_buffer_next(b, a);
+            if (following > p)
+                break;
+            a = following;
+        }
+        size_t z = a;
+        while (z < p + len)
+            z = parse_buffer_next(b, z);
+        if (!count)
+            first = end = a;
+        r = parse_string_append(&result, src.data + end, a - end);
+        if (!r)
+            r = parse_string_append(&result, with, replacement);
+        count++;
+        from = end = z;
+        if (!all)
+            break;
+    }
+    if (!r && !count)
+        r = PARSE_NOTFOUND;
+    if (!r)
+        r = parse_string_set(&e->query, arg, len);
+    if (!r)
+        r = parse_editor_replace(e, first, end - first, result.data, result.len);
+    if (!r) {
+        v->cursor = parse_buffer_snap(b, first + result.len, true);
+        v->selecting = false;
+        char message[64];
+        snprintf(message, sizeof message, "Replaced %zu match%s", count, count == 1 ? "" : "es");
+        parse_editor_message(e, message);
+    }
+    parse_string_destroy(&src);
+    parse_string_destroy(&result);
+    return r;
+}
+static ParseStatus buffers(ParseEditor *e, const char *arg) {
+    if (is(e, "select-buffer")) {
+        size_t n;
+        if (number(arg, e->buffers.len, &n))
+            return PARSE_INVALID;
+        return parse_editor_switch(e, n);
+    }
+    for (size_t i = 0; i < e->buffers.len; i++)
+        if (*(ParseBuffer **)parse_vector_at(&e->buffers, i) == parse_editor_view(e)->buffer)
+            return parse_editor_switch(e, (i + e->buffers.len - 1) % e->buffers.len);
+    return PARSE_NOTFOUND;
+}
+static ParseStatus move_line(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseView *v = parse_editor_view(e);
+    ParseBuffer *b = v->buffer;
+    size_t line = parse_buffer_line_at(b, v->cursor);
+    bool up = is(e, "move-line-up");
+    if ((up && !line) || (!up && line + 1 == parse_buffer_line_count(b)))
+        return PARSE_OK;
+    size_t i = up ? line - 1 : line, a = parse_buffer_line_start(b, i),
+           m = parse_buffer_line_end(b, i), n = parse_buffer_line_start(b, i + 1),
+           z = parse_buffer_line_end(b, i + 1);
+    size_t col = v->cursor - (up ? n : a);
+    ParseString src = {0}, result = {0};
+    ParseStatus r = parse_buffer_copy(b, a, z - a, &src);
+    if (!r)
+        r = parse_string_append(&result, src.data + n - a, z - n);
+    if (!r)
+        r = parse_string_append(&result, src.data + m - a, n - m);
+    if (!r)
+        r = parse_string_append(&result, src.data, m - a);
+    if (!r)
+        r = parse_editor_replace(e, a, z - a, result.data, result.len);
+    if (!r) {
+        v->cursor = parse_buffer_snap(b, a + (up ? 0 : z - m) + col, true);
+        v->selecting = false;
+    }
+    parse_string_destroy(&src);
+    parse_string_destroy(&result);
+    return r;
+}
+static ParseStatus comment_lines(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseView *v = parse_editor_view(e);
+    ParseBuffer *b = v->buffer;
+    const char *mode = parse_buffer_mode(b);
+    const char *prefix = !strcmp(mode, "c") ? "//" : !strcmp(mode, "scheme") ? ";" : "#";
+    size_t k = strlen(prefix), lo = v->cursor, hi = v->cursor;
+    bool selected = v->selecting && v->mark != v->cursor;
+    if (selected) {
+        if (v->mark < lo)
+            lo = v->mark;
+        else
+            hi = v->mark;
+        hi--;
+    }
+    size_t first = parse_buffer_line_at(b, lo), last = parse_buffer_line_at(b, hi);
+    size_t a = parse_buffer_line_start(b, first), end = parse_buffer_line_end(b, last);
+    ParseString src = {0}, result = {0};
+    ParseStatus r = parse_buffer_copy(b, a, end - a, &src);
+    bool remove = true;
+    size_t cursor = v->cursor;
+    for (int pass = 0; pass < 2 && !r; pass++) {
+        for (size_t line = first; line <= last && !r; line++) {
+            size_t start = parse_buffer_line_start(b, line) - a;
+            size_t stop = (line == last ? end : parse_buffer_line_start(b, line + 1)) - a;
+            size_t pos = start;
+            while (pos < stop && (src.data[pos] == ' ' || src.data[pos] == '\t'))
+                pos++;
+            if (!pass) {
+                if (stop - pos < k || memcmp(src.data + pos, prefix, k))
+                    remove = false;
+                continue;
+            }
+            size_t cut = remove ? k : 0;
+            if (remove && pos + cut < stop && src.data[pos + cut] == ' ')
+                cut++;
+            r = parse_string_append(&result, src.data + start, pos - start);
+            if (!r && !remove)
+                r = parse_string_append(&result, prefix, k);
+            if (!r && !remove)
+                r = parse_string_append(&result, " ", 1);
+            if (!r)
+                r = parse_string_append(&result, src.data + pos + cut, stop - pos - cut);
+            if (!selected && cursor >= a + pos) {
+                if (remove)
+                    cursor = cursor < a + pos + cut ? a + pos : cursor - cut;
+                else
+                    cursor += k + 1;
+            }
+        }
+    }
+    if (!r)
+        r = parse_editor_replace(e, a, end - a, result.data, result.len);
+    if (!r) {
+        v->mark = a;
+        v->cursor = parse_buffer_snap(b, selected ? a + result.len : cursor, true);
+        v->selecting = selected;
+    }
+    parse_string_destroy(&src);
+    parse_string_destroy(&result);
+    return r;
+}
+static const ParseCommand commands[] = {
+    {"move-line-up", "Move current line up", move_line},
+    {"move-line-down", "Move current line down", move_line},
+    {"toggle-comment", "Toggle line comments on current or selected lines", comment_lines},
+    {"toggle-keymap", "Switch between Emacs and desktop shortcuts", keys},
+    {"zoom-in", "Increase font size", zoom},
+    {"zoom-out", "Decrease font size", zoom},
+    {"zoom-reset", "Reset font size to 16", zoom},
+    {"desktop-keymap", "Use desktop shortcuts", keys},
+    {"emacs-keymap", "Restore Emacs shortcuts", keys},
+    {"select-all", "Select the entire document", jump},
+    {"mark-whole-buffer", "Select the entire document", jump},
+    {"select-line", "Select the current line", jump},
+    {"goto-line", "Jump to a line by number", jump},
+    {"beginning-of-buffer", "Move to the start of the document", jump},
+    {"end-of-buffer", "Move to the end of the document", jump},
+    {"forward-word", "Move to the end of the next word", word},
+    {"backward-word", "Move to the start of the previous word", word},
+    {"select-word", "Select the word under the cursor", word},
+    {"delete-word", "Delete the next word", word},
+    {"backward-delete-word", "Delete the previous word", word},
+    {"newline", "Insert a line break", line_edit},
+    {"duplicate-line", "Duplicate current line", line_edit},
+    {"delete-line", "Delete current line", line_edit},
+    {"indent", "Indent selected lines or insert four spaces", line_edit},
+    {"outdent", "Remove one indent level", line_edit},
+    {"upcase-region", "Uppercase selected text", change_case},
+    {"downcase-region", "Lowercase selected text", change_case},
+    {"find-next", "Repeat the last search forward", find_more},
+    {"find-previous", "Repeat the last search backward", find_more},
+    {"replace", "Replace one match (find|replacement)", replace_text},
+    {"replace-all", "Replace all matches (find|replacement)", replace_text},
+    {"previous-buffer", "Switch to previous buffer", buffers},
+    {"select-buffer", "Visit buffer by number", buffers}};
+ParseStatus parse_editing_register(ParseEditor *e) {
+    for (size_t i = 0; i < sizeof commands / sizeof *commands; i++) {
+        ParseStatus r = parse_editor_register(e, &commands[i]);
+        if (r)
+            return r;
+    }
+    return PARSE_OK;
+}

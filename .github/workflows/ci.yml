@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir "Linux Test"
           tar -xzf parse-linux-x86_64.tar.gz -C "Linux Test"
-          test "$("Linux Test/bin/parse" --version)" = "Parse 0.1.2"
+          test "$("Linux Test/bin/parse" --version)" = "Parse 0.2.0"
           "Linux Test/bin/parse-pkg" --help
           desktop-file-validate "Linux Test/share/applications/io.github.InsAnKiNg99.Parse.desktop"
           xvfb-run -a python3 tests/test_desktop.py "Linux Test/bin/parse"
@@ -107,7 +107,7 @@ jobs:
         run: |
           set -e
           python -m zipfile -e parse-windows-x86_64-portable.zip "Windows Test"
-          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.1.2"
+          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.2.0"
           "Windows Test/Parse/bin/parse.exe" --portable --smoke-test
           python tests/test_desktop.py "Windows Test/Parse/bin/parse.exe"
       - name: Sample the full Windows idle working set
@@ -153,7 +153,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.repository == 'InsAnKiNg99/Parse' &&
-      github.event.head_commit.message == 'Release Parse v0.1.2'
+      github.event.head_commit.message == 'Release Parse v0.2.0'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -174,18 +174,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.1.2
+          tag=v0.2.0
           assets=(parse-linux-x86_64.tar.gz parse-windows-x86_64-portable.zip parse-windows-runtime-sources.zip)
           tar -tzf "${assets[0]}" > /dev/null
           unzip -tq "${assets[1]}"
           unzip -tq "${assets[2]}"
           sha256sum "${assets[@]}" | tee SHA256SUMS
           cat > notes.md <<'NOTES'
-          Parse 0.1.2 improves international editing and reuses rendered glyphs on accelerated and software displays.
+          Parse 0.2.0 adds desktop shortcuts alongside the default Emacs bindings. Press **F12** to switch, **F1** for the active shortcuts and **Alt+X** for the command palette. Run `save-settings` in portable mode to keep your choice.
 
-          **Editing** — The status bar counts grapheme clusters. Search, split views, undo and prompt Backspace keep combining sequences together. Mouse clicks use measured text positions. Lines of Arabic script (including Urdu) or Hebrew support right-to-left shaping with compatible fonts.
+          **Zoom** — Ctrl+Plus or Ctrl+Minus adjusts text size. Ctrl+0 resets it to 16. Ctrl+mouse wheel and keypad shortcuts work too.
 
-          **Rendering** — The renderer reuses a glyph atlas and a bounded text cache. It rebuilds them after font changes or renderer resets. Parse tries installed fallback fonts and scales supported emoji to the row height. Set PARSE_FALLBACK_FONT to a font file to extend coverage.
+          **Editing** — Select and move by word, cut and paste, jump to a line, find next or previous, and replace one or all matches. Indent, comment, move and duplicate lines. Drag to select, double-click a word or triple-click a line.
+
+          **M-x** — Browse all matches with arrows or Page Up and Page Down. Use `list-commands`, `describe-key`, `list-buffers` and `select-buffer` for help and navigation. See the [keyboard guide](https://github.com/InsAnKiNg99/Parse/blob/v0.2.0/docs/shortcuts.md).
 
           **Desktop checks** — The release workflow verifies the Windows executable icons and both live window icons. It validates the Linux launcher, checks the installed artwork and exercises editing, undo, redo and saving on both systems.
 
@@ -193,7 +195,7 @@ jobs:
 
           **Linux x86-64** — Extract **parse-linux-x86_64.tar.gz** in a new directory and run ./bin/parse --portable. The Debian 13 build uses system SDL3, SDL3_ttf, libarchive, libsodium and libcurl. See the README for dependencies.
 
-          **Getting started** — Use Alt+X to find commands, Ctrl+X then Ctrl+F to open a file, and Ctrl+X then Ctrl+S to save. The runtime source ZIP is a companion for developers. SHA256SUMS covers all three downloads.
+          **Getting started** — Use Alt+X to find commands, Ctrl+O to open a file and Ctrl+Shift+S for Save As. Use Ctrl+X then Ctrl+S to save with Emacs keys, or Ctrl+S with desktop keys. The runtime source ZIP is a companion for developers. SHA256SUMS covers all three downloads.
 
           **Known limitations** — The binaries are unsigned. Software rendering is tested in Win32 and X11 windows. Physical GPU drivers and interactive input methods need additional hardware validation. Mixed-direction paragraphs and some ligature positions remain approximate. Glyph coverage depends on installed fonts. Compilers, libtcc and external script interpreters are separate. Only load trusted code. Emacs Lisp packages require manual ports.
           NOTES
@@ -201,5 +203,5 @@ jobs:
           echo "[Build and verification logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> notes.md
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --target "$GITHUB_SHA" --latest \
-            --title "Parse 0.1.2" --notes-file notes.md "${assets[@]}" SHA256SUMS
+            --title "Parse 0.2.0" --notes-file notes.md "${assets[@]}" SHA256SUMS
           gh release view "$tag" --json url,isDraft,isPrerelease,assets

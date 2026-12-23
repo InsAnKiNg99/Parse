@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Switch between the default Emacs bindings and desktop shortcuts with F12. Save the keymap in TOML.
+- Zoom with Ctrl+Plus, Ctrl+Minus, Ctrl+0, the numeric keypad or Ctrl+wheel.
+- Browse the entire M-x palette with ranked matches, shortcuts, help, prompts and aliases. F1 lists bindings and F2 lists buffers.
+- Add word navigation, mouse selection, clipboard editing, line operations, case conversion, comments, repeated search, replacement, go-to-line, Save All and single-pane close.
+- Cover the keymaps, GUI event handling, Unicode edits and settings persistence with regression tests.
+
 ## 0.1.2
 
 - Count grapheme clusters in the status bar. Keep prompt deletion, search selections, edits in shared views and undo/redo on cluster boundaries.

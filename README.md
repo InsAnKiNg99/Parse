@@ -6,7 +6,7 @@
 
 <p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
 
-**Parse 0.1.2** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+**Parse 0.2.0** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
 
@@ -26,7 +26,7 @@
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.1.2)
+## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.2.0)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
 - **Linux x86-64** — Install the Debian 13 dependencies below, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
@@ -128,29 +128,28 @@ See [performance measurements](docs/performance.md) for the `size` and `release`
 
 ## Keyboard controls
 
-| Key | Action |
-|---|---|
-| M-x (Alt+x) | Command palette, fuzzy command matching |
-| C-x C-f | Open existing file |
-| C-x C-s | Save buffer (prompts for path if unnamed) |
-| C-x b | Cycle buffers and restore the last cursor position |
-| C-x k | Close a saved document across all its panes |
-| C-x 2 / C-x 3 | Split below / right |
-| C-x o | Focus next pane |
-| C-x 1 | Keep only selected pane |
-| C-/ or C-z | Undo |
-| C-Shift-z | Redo |
-| C-s | Literal search |
-| C-b/f/p/n | Back/forward/up/down |
-| C-a/e | Start/end of line |
-| C-Space | Select mark |
-| Ctrl+Shift+C/V | Copy/paste |
-| C-h f / C-h v | Describe function / variable |
-| M-: (Alt+Shift+;) | Evaluate Scheme |
-| C-g | Cancel |
-| C-x C-c | Exit (confirm unsaved changes) |
+Press **F12** to switch between Emacs (default) and desktop shortcuts. Press **F1** to see the current bindings. In portable mode, use **Alt+X**, type `save-settings` and press Enter to keep your keymap and font size. Use **Esc** to close help.
 
-Type `M-x new-buffer` for a new document; `M-x save-as` saves it. In the command palette, append an argument after a space, then Enter (e.g. `set-variable line-numbers relative`).
+| Action | Emacs keys | Desktop keys |
+|---|---|---|
+| Show commands | Alt+X or Ctrl+Shift+P | Alt+X or Ctrl+Shift+P |
+| Zoom in, out, reset | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Same |
+| New, open | Ctrl+Shift+N, Ctrl+O | Ctrl+N, Ctrl+O |
+| Save, Save As | Ctrl+X then Ctrl+S, Ctrl+Shift+S | Ctrl+S, Ctrl+Shift+S |
+| Select all | Ctrl+X then H | Ctrl+A |
+| Cut, copy, paste | Ctrl+W, Alt+W, Ctrl+Y | Ctrl+X, Ctrl+C, Ctrl+V |
+| Undo, redo | Ctrl+Z, Ctrl+Shift+Z | Ctrl+Z, Ctrl+Y |
+| Find, replace | Ctrl+S, Alt+% | Ctrl+F, Ctrl+H |
+| Replace all | Ctrl+Shift+H | Same |
+| Find next, previous | F3, Shift+F3 | Same |
+| Go to line | Alt+G then G | Ctrl+G |
+| Switch buffers | Ctrl+Tab, Ctrl+Shift+Tab | Same |
+| Close saved buffer | Ctrl+X then K | Ctrl+W |
+| Quit | Ctrl+Q | Same |
+
+**Ctrl+mouse wheel** also zooms. Hold Shift while navigating to extend a selection, drag to select, double-click a word or triple-click a line.
+
+Open **Alt+X** and use the arrows or Page Up and Page Down to browse, Tab to complete and Enter to run. Try `list-commands`, `goto-line 42`, `replace-all` or `set-variable font-size 18`. See the [full shortcut and M-x guide](docs/shortcuts.md) for editing, split panes, file management, tools and extensions.
 
 ## Saving and recovering edits
 

@@ -18,11 +18,13 @@ int main(void) {
     CHECK(parse_editor_option(&e, "color-accent", "#aBCDEF") == PARSE_OK);
     CHECK(parse_editor_option(&e, "color-string", "#ffffff") == PARSE_OK);
     CHECK(parse_editor_option(&e, "color-string", "#eexxxx") == PARSE_INVALID);
+    CHECK(!parse_editor_option(&e, "keymap", "desktop"));
     CHECK(parse_config_save(&e, path) == PARSE_OK);
     e.light = false;
+    e.desktop = false;
     e.numbers = PARSE_NUMBERS_OFF;
     memset(e.colors, 0, sizeof e.colors);
-    CHECK(parse_config_load(&e, path) == PARSE_OK && e.light &&
+    CHECK(parse_config_load(&e, path) == PARSE_OK && e.light && e.desktop &&
           e.numbers == PARSE_NUMBERS_RELATIVE);
     CHECK(e.colors[0] == 1 && e.colors[4] == 0xabcdf0 && e.colors[7] == 0x1000000);
     const char *bad_color = "[colors]\nbackground='default'\nstring='#ff'\n";
@@ -45,6 +47,7 @@ int main(void) {
     CHECK(!strcmp(e.portable_settings.data, "portable-fixture/parse.toml"));
     CHECK(parse_config_save(&e, NULL) == PARSE_OK);
     e.light = false;
+    e.desktop = false;
     CHECK(parse_config_portable(&e, "portable-fixture") == PARSE_OK && e.light);
     CHECK(parse_write_file(e.portable_settings.data, bad, strlen(bad)) == PARSE_OK);
     CHECK(parse_config_portable(&e, "portable-fixture") == PARSE_INVALID && e.light);

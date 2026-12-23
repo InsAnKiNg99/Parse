@@ -1,0 +1,135 @@
+#include "parse/editor.h"
+#include "parse/platform.h"
+#include <string.h>
+#define CHECK(x)                                                                                   \
+    do {                                                                                           \
+        if (!(x)) {                                                                                \
+            fprintf(stderr, "Line %d: %s\n", __LINE__, #x);                                        \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (0)
+#define CMD(name) CHECK(parse_editor_command(&e, name, NULL) == PARSE_OK)
+static bool equal(ParseEditor *e, const char *s) {
+    ParseBuffer *b = parse_editor_view(e)->buffer;
+    ParseString tmp = {0};
+    bool ok = parse_buffer_size(b) == strlen(s) && !parse_buffer_copy(b, 0, strlen(s), &tmp) &&
+              (!tmp.len || !memcmp(s, tmp.data, tmp.len));
+    parse_string_destroy(&tmp);
+    return ok;
+}
+static bool binding(ParseEditor *e, const char *key, const char *name) {
+    bool handled;
+    const char *cmd;
+    return !parse_editor_key(e, key, &handled, &cmd) && handled &&
+           (name ? cmd && !strcmp(cmd, name) : !cmd);
+}
+int main(void) {
+    ParseEditor e;
+    CHECK(!parse_editor_init(&e));
+    ParseView *v = parse_editor_view(&e);
+    CHECK(binding(&e, "C-x", NULL) && binding(&e, "C-s", "save-buffer"));
+    CHECK(binding(&e, "C-s", "search") && binding(&e, "C-a", "beginning-of-line"));
+    CMD("desktop-keymap");
+    CHECK(binding(&e, "C-x", "cut-region") && binding(&e, "C-s", "save-buffer") &&
+          binding(&e, "C-a", "select-all"));
+    CHECK(binding(&e, "C-h", "replace") && binding(&e, "C-S-h", "replace-all"));
+    CHECK(!parse_editor_bind(&e, "C-s", "save-as") && binding(&e, "C-s", "save-as"));
+    CMD("emacs-keymap");
+    CHECK(binding(&e, "C-s", "save-as"));
+    CHECK(binding(&e, "C-=", "zoom-in") && binding(&e, "C--", "zoom-out") &&
+          binding(&e, "C-0", "zoom-reset"));
+    for (int i = 0; i < 50; i++)
+        CMD("zoom-in");
+    CHECK(e.font_size == 48);
+    for (int i = 0; i < 50; i++)
+        CMD("zoom-out");
+    CHECK(e.font_size == 8);
+    CMD("zoom-reset");
+    CHECK(e.font_size == 16);
+    const char *src = "café foo\r\nfoo\r\nlast";
+    CHECK(!parse_editor_insert(&e, src, strlen(src)));
+    CMD("beginning-of-buffer");
+    CMD("forward-word");
+    CHECK(v->cursor == 5);
+    CMD("backward-word");
+    CHECK(v->cursor == 0);
+    CMD("select-word");
+    CMD("upcase-region");
+    CHECK(equal(&e, "CAFÉ foo\r\nfoo\r\nlast"));
+    CMD("downcase-region");
+    CHECK(equal(&e, src));
+    CMD("delete-word");
+    CHECK(equal(&e, " foo\r\nfoo\r\nlast"));
+    CMD("undo");
+    CHECK(!parse_editor_command(&e, "goto-line", "2") && v->cursor == 11);
+    CHECK(parse_editor_command(&e, "goto-line", "4") == PARSE_INVALID && v->cursor == 11);
+    CMD("select-line");
+    CMD("indent");
+    CHECK(equal(&e, "café foo\r\n    foo\r\nlast"));
+    CMD("outdent");
+    CHECK(equal(&e, src));
+    CMD("select-all");
+    CMD("indent");
+    CHECK(equal(&e, "    café foo\r\n    foo\r\n    last"));
+    CMD("undo");
+    CHECK(equal(&e, src));
+    CMD("beginning-of-buffer");
+    CHECK(!parse_editor_command(&e, "search", "foo") && v->mark == 6);
+    CMD("find-next");
+    CHECK(v->mark == 11);
+    CMD("find-previous");
+    CHECK(v->mark == 6);
+    CMD("find-previous");
+    CHECK(v->mark == 11);
+    CHECK(!parse_editor_command(&e, "replace", "foo|bar") && equal(&e, "café foo\r\nbar\r\nlast"));
+    CMD("undo");
+    CHECK(!parse_editor_command(&e, "replace-all", "foo|世界") &&
+          equal(&e, "café 世界\r\n世界\r\nlast"));
+    CMD("undo");
+    CHECK(equal(&e, src));
+    CHECK(!parse_editor_command(&e, "replace-all", "foo|") && equal(&e, "café \r\n\r\nlast"));
+    CMD("undo");
+    CHECK(equal(&e, src));
+    parse_alloc_fail_after(1);
+    CHECK(parse_editor_command(&e, "replace-all", "foo|x") == PARSE_NOMEM);
+    parse_alloc_fail_after(SIZE_MAX);
+    CHECK(equal(&e, src));
+    CMD("end-of-buffer");
+    CMD("delete-line");
+    CHECK(equal(&e, "café foo\r\nfoo"));
+    CMD("undo");
+    CHECK(!parse_editor_command(&e, "save-buffer", "editing-test.txt"));
+    CHECK(!parse_editor_command(&e, "revert-buffer", NULL));
+    CMD("move-line-down");
+    CHECK(equal(&e, "foo\r\ncafé foo\r\nlast"));
+    CMD("move-line-up");
+    CHECK(equal(&e, src));
+    CMD("select-all");
+    CMD("toggle-comment");
+    CHECK(equal(&e, "# café foo\r\n# foo\r\n# last"));
+    CMD("toggle-comment");
+    CHECK(equal(&e, src));
+    CMD("cancel");
+    CMD("beginning-of-buffer");
+    CMD("duplicate-line");
+    CHECK(equal(&e, "café foo\r\ncafé foo\r\nfoo\r\nlast"));
+    CMD("new-buffer");
+    CHECK(!parse_editor_insert(&e, "dirty", 5));
+    CMD("save-all");
+    CHECK(equal(&e, "dirty") && parse_buffer_dirty(v->buffer));
+    CMD("previous-buffer");
+    CHECK(!parse_buffer_dirty(v->buffer));
+    CHECK(!parse_editor_command(&e, "select-buffer", "2") && equal(&e, "dirty"));
+    CMD("split-window-right");
+    CMD("split-window-below");
+    CMD("other-window");
+    CMD("delete-window");
+    CHECK(e.view_count == 2 && e.node_count == 3 && e.nodes[0].view == -1);
+    CMD("delete-window");
+    CHECK(e.view_count == 1 && e.nodes[0].view == 0);
+    CHECK(parse_editor_command(&e, "delete-window", NULL) == PARSE_CONFLICT);
+    parse_editor_destroy(&e);
+    remove("editing-test.txt");
+    puts("Editing commands passed");
+    return 0;
+}
