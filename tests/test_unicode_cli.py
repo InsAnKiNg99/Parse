@@ -1,0 +1,32 @@
+"""Exercise UTF-8 argv, file names, mode selection and save callbacks end to end."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def run(binary, path, expression):
+    result = subprocess.run([binary, path, "--eval", expression], cwd=path.parent,
+                            capture_output=True, timeout=20, check=True)
+    return result.stdout.decode("utf-8").strip()
+
+
+with tempfile.TemporaryDirectory(prefix="Parse CLI ") as tmp:
+    app = Path(sys.argv[1]).resolve()
+    path = Path(tmp) / "پاکستان test.py"
+    initial = "print('世界')\r\n"
+    bom = b"\xef\xbb\xbf"
+    path.write_bytes(bom + initial.encode())
+    assert run(app, path, "(get-option 'mode)") == '"python"'
+    value = run(app, path, r"""
+        (define saved-path #f)
+        (register-command! 'record-save "Capture the path"
+          (lambda (path) (set! saved-path path)))
+        (after-save! 'record-save)
+        (insert-text! "# café\r\n")
+        (execute-command 'save-buffer)
+        saved-path
+    """)
+    assert path.name in value, value
+    assert path.read_bytes() == bom + ("# café\r\n" + initial).encode()
+    assert run(app, path, "(execute-command 'mode 'scheme) (get-option 'mode)") == '"scheme"'

@@ -16,7 +16,7 @@ static void usage(void) {
          "[file ...]\n       parse "
          "--eval '(+ 1 2)' | --package-plan INDEX NAME | --diagnostics | --version | --help");
 }
-int main(int argc, char **argv) {
+static int run_editor(int argc, char **argv) {
     ParseEditor e;
     ParseStatus r = parse_editor_init(&e);
     if (r) {
@@ -151,3 +151,36 @@ int main(int argc, char **argv) {
     parse_editor_destroy(&e);
     return rc;
 }
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+/* The Windows narrow CRT entry point loses characters outside the system code page. */
+int wmain(int argc, wchar_t **wide_args) {
+    char **args = parse_alloc(((size_t)argc + 1) * sizeof *args);
+    if (!args)
+        return 1;
+    int count = 0;
+    while (count < argc) {
+        int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide_args[count], -1, NULL, 0,
+                                    NULL, NULL);
+        if (n <= 0)
+            break;
+        char *arg = parse_alloc((size_t)n);
+        if (!arg || !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide_args[count], -1, arg,
+                                         n, NULL, NULL)) {
+            parse_free(arg);
+            break;
+        }
+        args[count++] = arg;
+    }
+    args[count] = NULL;
+    int code = count == argc ? run_editor(argc, args) : 1;
+    for (int i = 0; i < count; i++)
+        parse_free(args[i]);
+    parse_free(args);
+    return code;
+}
+#else
+int main(int argc, char **argv) { return run_editor(argc, argv); }
+#endif

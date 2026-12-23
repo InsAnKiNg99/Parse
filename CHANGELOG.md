@@ -14,3 +14,4 @@
 - Buffer-local language modes and mode-specific key sequences in Scheme.
 - Verify signed transactions over HTTPS and exercise local Windows portable assembly.
 - Verify rendered frames, protect existing files on creation and move, and support bounded directory tree copies.
+- Preserve Unicode command-line file paths on Windows and test multilingual saves on both systems.

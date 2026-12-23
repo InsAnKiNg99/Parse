@@ -21,6 +21,12 @@ jobs:
       - run: cmake --preset size -DPARSE_OPENGL_TEST=ON
       - run: cmake --build --preset size --parallel 2
       - run: ctest --preset size
+      - name: Check the headless core with address, leak and undefined behavior sanitizers
+        shell: bash
+        run: |
+          cmake --preset sanitized -DPARSE_SCHEME=OFF -DPARSE_TREE_SITTER=OFF
+          cmake --build --preset sanitized --parallel 2
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ctest --preset sanitized
       - name: Verify staged Linux build and preserve executable permissions
         shell: bash
         run: |
