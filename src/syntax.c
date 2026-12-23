@@ -2,7 +2,43 @@
 #include <string.h>
 #include <tree_sitter/api.h>
 extern const TSLanguage *tree_sitter_c(void);
+extern const TSLanguage *tree_sitter_python(void);
+extern const TSLanguage *tree_sitter_javascript(void);
+extern const TSLanguage *tree_sitter_json(void);
+
+typedef struct {
+    const char *mode;
+    const TSLanguage *(*language)(void);
+    const char *query;
+} Grammar;
+
+static const Grammar grammars[] = {
+    {"c", tree_sitter_c,
+     "(comment) @comment (string_literal) @string (char_literal) @string (number_literal) "
+     "@number (primitive_type) @keyword [\"return\" \"if\" \"else\" \"for\" \"while\" "
+     "\"switch\" \"case\" \"break\" \"continue\" \"struct\" \"typedef\" \"enum\"] @keyword"},
+    {"python", tree_sitter_python,
+     "(comment) @comment (string) @string [(integer) (float)] @number "
+     "[(true) (false) (none) \"def\" \"class\" \"return\" \"import\" \"from\" \"as\" "
+     "\"if\" \"elif\" \"else\" \"for\" \"in\" \"while\" \"try\" \"except\" \"with\" "
+     "\"yield\" \"async\" \"await\" \"raise\" \"pass\" \"break\" \"continue\"] @keyword"},
+    {"javascript", tree_sitter_javascript,
+     "(comment) @comment [(string) (template_string) (regex)] @string (number) @number "
+     "[(true) (false) (null) \"var\" \"let\" \"const\" \"function\" \"return\" \"if\" "
+     "\"else\" \"for\" \"while\" \"switch\" \"case\" \"new\" \"class\" \"import\" "
+     "\"export\" \"async\" \"await\" \"throw\" \"try\" \"catch\" \"break\" \"continue\"] @keyword"},
+    {"json", tree_sitter_json,
+     "(comment) @comment (string) @string (number) @number [(true) (false) (null)] @keyword"}};
+
+static const Grammar *grammar_for(const char *mode) {
+    for (size_t i = 0; i < sizeof grammars / sizeof grammars[0]; i++)
+        if (!strcmp(mode, grammars[i].mode))
+            return &grammars[i];
+    return NULL;
+}
+bool parse_syntax_supported(const char *mode) { return mode && grammar_for(mode); }
 struct ParseSyntax {
+    const Grammar *grammar;
     TSParser *parser;
     TSQuery *query;
     TSTree *tree;
@@ -26,18 +62,7 @@ ParseSyntax *parse_syntax_create(void) {
         return NULL;
     *s = (ParseSyntax){0};
     s->parser = ts_parser_new();
-    if (!s->parser || !ts_parser_set_language(s->parser, tree_sitter_c())) {
-        parse_syntax_destroy(s);
-        return NULL;
-    }
-    const char *query =
-        "(comment) @comment (string_literal) @string (char_literal) @string (number_literal) "
-        "@number (primitive_type) @keyword [\"return\" \"if\" \"else\" \"for\" \"while\" "
-        "\"switch\" \"case\" \"break\" \"continue\" \"struct\" \"typedef\" \"enum\"] @keyword";
-    uint32_t error_offset;
-    TSQueryError error;
-    s->query = ts_query_new(tree_sitter_c(), query, (uint32_t)strlen(query), &error_offset, &error);
-    if (!s->query) {
+    if (!s->parser) {
         parse_syntax_destroy(s);
         return NULL;
     }
@@ -58,6 +83,30 @@ void parse_syntax_destroy(ParseSyntax *s) {
 ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b) {
     if (!s || !b)
         return PARSE_INVALID;
+    const Grammar *grammar = grammar_for(parse_buffer_mode(b));
+    if (!grammar)
+        return PARSE_UNSUPPORTED;
+    /* A mode switch need not change the document revision. Never reuse another language's tree. */
+    if (s->grammar != grammar) {
+        uint32_t offset;
+        TSQueryError error;
+        const TSLanguage *language = grammar->language();
+        TSQuery *query = ts_query_new(language, grammar->query, (uint32_t)strlen(grammar->query),
+                                      &offset, &error);
+        if (!query)
+            return PARSE_INVALID;
+        if (!ts_parser_set_language(s->parser, language)) {
+            ts_query_delete(query);
+            return PARSE_UNSUPPORTED;
+        }
+        if (s->query)
+            ts_query_delete(s->query);
+        if (s->tree)
+            ts_tree_delete(s->tree);
+        s->tree = NULL;
+        s->query = query;
+        s->grammar = grammar;
+    }
     if (s->tree && s->owner == parse_buffer_id(b) && s->revision == parse_buffer_revision(b))
         return PARSE_OK;
     if (parse_buffer_size(b) > 8 * 1024 * 1024)
@@ -69,6 +118,10 @@ ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b) {
     TSTree *previous = NULL;
     if (s->tree && s->owner == parse_buffer_id(b)) {
         previous = ts_tree_copy(s->tree);
+        if (!previous) {
+            parse_string_destroy(&next);
+            return PARSE_NOMEM;
+        }
         size_t prefix = 0, old_end = s->text.len, new_end = next.len;
         while (prefix < old_end && prefix < new_end && s->text.data[prefix] == next.data[prefix])
             prefix++;
@@ -103,10 +156,19 @@ ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b) {
 }
 ParseStatus parse_syntax_node(ParseSyntax *s, size_t at, size_t *start, size_t *end,
                               ParseString *type) {
-    if (!s || !s->tree || !type || !start || !end || at >= s->text.len)
+    return parse_syntax_enclosing(s, at, at, start, end, type);
+}
+ParseStatus parse_syntax_enclosing(ParseSyntax *s, size_t at, size_t limit, size_t *start,
+                                   size_t *end, ParseString *type) {
+    if (!s || !s->tree || !type || !start || !end || at > limit || limit > s->text.len ||
+        at >= s->text.len)
         return PARSE_INVALID;
     TSNode root = ts_tree_root_node(s->tree);
-    TSNode node = ts_node_named_descendant_for_byte_range(root, (uint32_t)at, (uint32_t)at + 1);
+    TSNode node = ts_node_named_descendant_for_byte_range(root, (uint32_t)at,
+                                                          (uint32_t)(at == limit ? at + 1 : limit));
+    while (!ts_node_is_null(node) && limit > at && ts_node_start_byte(node) == at &&
+           ts_node_end_byte(node) == limit)
+        node = ts_node_parent(node);
     if (ts_node_is_null(node))
         return PARSE_NOTFOUND;
     *start = ts_node_start_byte(node);

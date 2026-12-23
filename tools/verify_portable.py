@@ -71,6 +71,8 @@ def verify(folder, destination):
         tests = Path(__file__).resolve().parents[1] / "tests"
         subprocess.run([sys.executable, tests / "test_unicode_cli.py", root / "bin/parse.exe"],
                        cwd=temp, env=env, check=True, timeout=90)
+        subprocess.run([sys.executable, tests / "test_languages_cli.py", root / "bin/parse.exe"],
+                       cwd=temp, env=env, check=True, timeout=90)
         subprocess.run([sys.executable, tests / "test_store.py", root / "bin/parse-pkg.exe",
                         Path(sys.executable).with_name("openssl.exe"), "--https"],
                        cwd=temp, env=dict(os.environ, PARSE_TEST_TOOL_PATH=system_path),

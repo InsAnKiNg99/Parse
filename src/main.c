@@ -36,6 +36,9 @@ static int run_editor(int argc, char **argv) {
             headless = true;
         } else if (!strcmp(a, "--diagnostics")) {
             printf("Parse " PARSE_VERSION "\nC17 core: enabled\nUnicode: utf8proc\n");
+#ifdef PARSE_HAVE_SYNTAX
+            puts("Tree-sitter: c, python, javascript, json");
+#endif
 #ifdef PARSE_HAVE_SCHEME
             puts("s7 Scheme: enabled");
 #else
@@ -43,6 +46,9 @@ static int run_editor(int argc, char **argv) {
 #endif
 #ifdef PARSE_HAVE_GUI
             puts("SDL3 GUI: enabled");
+#ifdef PARSE_HAVE_TTF
+            puts("Text layout: SDL3_ttf and FriBidi");
+#endif
             if (e.portable_settings.data)
                 printf("Portable settings: %s\n", e.portable_settings.data);
 #else

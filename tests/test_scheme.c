@@ -60,6 +60,19 @@ int main(void) {
     size_t count = e.buffers.len;
     CHECK(parse_scheme_eval(&e, "(execute-command 'new-buffer 123)", &out) == PARSE_INVALID);
     CHECK(e.buffers.len == count);
+    CHECK(!parse_scheme_eval(
+              &e, "(insert-text! \"é👩‍💻\") (select-bytes! 3 0) (selection-text)", &out) &&
+          !strcmp(out.data, "\"é\""));
+    CHECK(parse_scheme_eval(&e, "(select-bytes! 1 3)", &out) == PARSE_INVALID);
+    CHECK(parse_scheme_eval(&e, "(select-bytes! 3 7)", &out) == PARSE_INVALID);
+    CHECK(parse_scheme_eval(&e, "(select-bytes! 0 -1)", &out) == PARSE_INVALID);
+    CHECK(parse_scheme_eval(&e, "(select-bytes! 0 500)", &out) == PARSE_INVALID);
+    CHECK(!parse_scheme_eval(&e, "(point-byte)", &out) && !strcmp(out.data, "0"));
+    CHECK(!parse_scheme_eval(&e, "(insert-text! \"A\") (buffer-text)", &out) &&
+          !strcmp(out.data, "\"A👩‍💻\""));
+    CHECK(!parse_scheme_eval(&e, "(execute-command 'undo) (buffer-text)", &out) &&
+          !strcmp(out.data, "\"é👩‍💻\""));
+    CHECK(!parse_scheme_eval(&e, "(syntax-node)", &out) && !strcmp(out.data, "#f"));
     remove("scheme-save.txt");
     parse_string_destroy(&out);
     parse_scheme_destroy(&e);

@@ -71,9 +71,21 @@ const char *parse_buffer_mode(const ParseBuffer *b) {
         return "special";
     const char *ext = strrchr(parse_buffer_path(b), '.');
     if (ext) {
-        static const char *const modes[][2] = {
-            {".c", "c"},       {".h", "c"},      {".scm", "scheme"}, {".s7", "scheme"},
-            {".py", "python"}, {".sh", "shell"}, {".toml", "toml"},  {".md", "markdown"}};
+        static const char *const modes[][2] = {{".c", "c"},
+                                               {".h", "c"},
+                                               {".scm", "scheme"},
+                                               {".s7", "scheme"},
+                                               {".py", "python"},
+                                               {".pyw", "python"},
+                                               {".js", "javascript"},
+                                               {".jsx", "javascript"},
+                                               {".mjs", "javascript"},
+                                               {".cjs", "javascript"},
+                                               {".json", "json"},
+                                               {".jsonc", "json"},
+                                               {".sh", "shell"},
+                                               {".toml", "toml"},
+                                               {".md", "markdown"}};
         for (size_t i = 0; i < sizeof modes / sizeof *modes; i++)
             if (!strcmp(ext, modes[i][0]))
                 return modes[i][1];

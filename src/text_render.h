@@ -1,14 +1,16 @@
 #ifndef PARSE_TEXT_RENDER_H
 #define PARSE_TEXT_RENDER_H
+#include "bidi.h"
 #include <SDL3_ttf/SDL_ttf.h>
 
-enum { TEXT_SLOTS = 128, TEXT_BYTES = 32768, TEXT_FONTS = 4, SOFTWARE_BYTES = 4 * 1024 * 1024 };
+enum { TEXT_SLOTS = 128, TEXT_BYTES = 32768, TEXT_FONTS = 6, SOFTWARE_BYTES = 4 * 1024 * 1024 };
 typedef struct {
     TTF_Text *text;
     size_t len;
     Uint64 age;
     int width;
     bool rtl;
+    Uint32 script;
     SDL_Texture *bitmap;
     size_t bitmap_bytes;
     Uint64 bitmap_age;
@@ -21,6 +23,7 @@ typedef struct {
     SDL_Texture *texture;
 } Emoji;
 typedef struct {
+    BidiLine line;
     SDL_Renderer *renderer;
     bool software;
     size_t bitmap_bytes;
@@ -40,7 +43,12 @@ void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size);
 void text_close(TextRenderer *t);
 /* Borrowed until the next cache operation. */
 TextRun *text_run(TextRenderer *t, const char *str, size_t len);
+bool text_draw_piece(TextRenderer *t, const char *s, const BidiRun *p, SDL_Color color, float x,
+                     float y);
 bool text_draw(TextRenderer *t, const char *str, SDL_Color color, float x, float y);
 float text_width(TextRenderer *t, const char *str, size_t len);
 float text_position(TextRenderer *t, const char *str, size_t len, size_t offset);
+/* A borrowed layout valid until a different non-ASCII line is requested. */
+const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len);
+float text_piece_position(TextRenderer *t, const char *s, const BidiRun *piece, size_t offset);
 #endif

@@ -1,5 +1,8 @@
 #include "parse/scheme.h"
 #include "s7.h"
+#ifdef PARSE_HAVE_SYNTAX
+#include "parse/syntax.h"
+#endif
 #include <stdlib.h>
 #include <string.h>
 typedef struct {
@@ -37,6 +40,76 @@ static s7_pointer get_text(s7_scheme *sc, s7_pointer args) {
     s7_pointer p = s7_make_string_with_length(sc, s.data, (s7_int)s.len);
     parse_string_destroy(&s);
     return p;
+}
+static s7_pointer buffer_path(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    return s7_make_string(sc, parse_buffer_path(parse_editor_view(active)->buffer));
+}
+static s7_pointer point_byte(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    return s7_make_integer(sc, (s7_int)parse_editor_view(active)->cursor);
+}
+static s7_pointer selected_text(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    ParseView *v = parse_editor_view(active);
+    if (!v->selecting || v->mark == v->cursor)
+        return s7_f(sc);
+    size_t a = v->cursor < v->mark ? v->cursor : v->mark;
+    size_t z = v->cursor > v->mark ? v->cursor : v->mark;
+    ParseString text = {0};
+    ParseStatus r = parse_buffer_copy(v->buffer, a, z - a, &text);
+    if (r)
+        return status(sc, r);
+    s7_pointer value = s7_make_string_with_length(sc, text.data, (s7_int)text.len);
+    parse_string_destroy(&text);
+    return value;
+}
+static bool valid_point(s7_pointer arg, ParseBuffer *b, size_t *out) {
+    if (!s7_is_integer(arg))
+        return false;
+    s7_int n = s7_integer(arg);
+    if (n < 0 || (uint64_t)n > parse_buffer_size(b))
+        return false;
+    *out = (size_t)n;
+    return parse_buffer_snap(b, *out, false) == *out;
+}
+static s7_pointer select_bytes(s7_scheme *sc, s7_pointer args) {
+    ParseView *v = parse_editor_view(active);
+    size_t a, z;
+    if (!valid_point(s7_car(args), v->buffer, &a) || !valid_point(s7_cadr(args), v->buffer, &z))
+        return status(sc, PARSE_INVALID);
+    v->mark = a;
+    v->cursor = z;
+    v->selecting = a != z;
+    return s7_t(sc);
+}
+static s7_pointer syntax_node(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+#ifdef PARSE_HAVE_SYNTAX
+    ParseView *v = parse_editor_view(active);
+    if (!parse_syntax_supported(parse_buffer_mode(v->buffer)) ||
+        v->cursor == parse_buffer_size(v->buffer))
+        return s7_f(sc);
+    ParseSyntax *syntax = parse_syntax_create();
+    if (!syntax)
+        return status(sc, PARSE_NOMEM);
+    ParseString type = {0};
+    size_t a = 0, z = 0;
+    ParseStatus r = parse_syntax_update(syntax, v->buffer);
+    if (!r)
+        r = parse_syntax_node(syntax, v->cursor, &a, &z, &type);
+    parse_syntax_destroy(syntax);
+    if (r) {
+        parse_string_destroy(&type);
+        return r == PARSE_NOTFOUND ? s7_f(sc) : status(sc, r);
+    }
+    s7_pointer result = s7_list(sc, 3, s7_make_string(sc, type.data),
+                                s7_make_integer(sc, (s7_int)a), s7_make_integer(sc, (s7_int)z));
+    parse_string_destroy(&type);
+    return result;
+#else
+    return s7_f(sc);
+#endif
 }
 static s7_pointer insert(s7_scheme *sc, s7_pointer args) {
     s7_pointer p = s7_car(args);
@@ -164,6 +237,14 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
     s7_scheme *sc = s->sc;
     s7_define_function(sc, "buffer-text", get_text, 0, 0, false, "Return current buffer contents");
     s7_define_function(sc, "insert-text!", insert, 1, 0, false, "Insert a UTF-8 string");
+    s7_define_function(sc, "buffer-path", buffer_path, 0, 0, false, "Read the current file path");
+    s7_define_function(sc, "point-byte", point_byte, 0, 0, false,
+                       "Get the UTF-8 byte offset of point");
+    s7_define_function(sc, "selection-text", selected_text, 0, 0, false, "Selected text or #f");
+    s7_define_function(sc, "select-bytes!", select_bytes, 2, 0, false,
+                       "Set mark and point at grapheme boundaries");
+    s7_define_function(sc, "syntax-node", syntax_node, 0, 0, false,
+                       "Get (type start end) at point or #f");
     s7_define_function(sc, "get-option", get_option, 1, 0, false, "Read a built-in option");
     s7_define_function(sc, "after-save!", after_save, 1, 0, false,
                        "Set the command invoked with the saved path, or #f to clear");

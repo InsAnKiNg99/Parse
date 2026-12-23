@@ -38,6 +38,44 @@ int main(void) {
     CHECK(text_draw(&t, mixed, white, 0, 0));
     if (t.software)
         CHECK(t.bitmap_bytes && t.bitmap_bytes <= SOFTWARE_BYTES);
+    BidiLine invalid = {0};
+    CHECK(!bidi_resolve(&invalid, "\xff", 1));
+    CHECK(!bidi_resolve(&invalid, "", 0));
+    CHECK(!bidi_resolve(&invalid, "a", 32769));
+    const BidiLine *line = text_layout(&t, mixed, strlen(mixed));
+    CHECK(line && line->count == 2 && !line->rtl && line->runs[1].rtl);
+    CHECK(text_position(&t, mixed, strlen(mixed), 6) > text_position(&t, mixed, strlen(mixed), 8));
+    CHECK(text_position(&t, mixed, strlen(mixed), strlen(mixed)) == line->runs[1].x);
+    const char *urdu = "اردو 123 Parse";
+    line = text_layout(&t, urdu, strlen(urdu));
+    CHECK(line && line->rtl && line->count >= 3);
+    CHECK(line->runs[0].start == (size_t)(strstr(urdu, "Parse") - urdu));
+    CHECK(line->runs[line->count - 1].start == 0);
+    size_t digit = (size_t)(strstr(urdu, "123") - urdu);
+    CHECK(text_position(&t, urdu, strlen(urdu), digit) <
+          text_position(&t, urdu, strlen(urdu), digit + 1));
+    CHECK(text_draw(&t, urdu, white, 0, 20));
+    CHECK(text_draw(&t, "اردو میں لکھیں۔", white, 0, 40));
+    const char *isolated = "A \xe2\x81\xa7שלום 42\xe2\x81\xa9 Z";
+    line = text_layout(&t, isolated, strlen(isolated));
+    CHECK(line && !line->rtl);
+    size_t hidden = 0;
+    for (size_t i = 0; i < line->count; i++)
+        if (line->runs[i].hidden) {
+            CHECK(!line->runs[i].width);
+            hidden++;
+        }
+    CHECK(hidden == 2);
+    const char *family = "سلام 👨‍👩‍👦 (42)";
+    line = text_layout(&t, family, strlen(family));
+    CHECK(line && line->rtl);
+    const char *begin = strstr(family, "👨");
+    for (size_t i = 0; i < line->count; i++) {
+        size_t byte = line->runs[i].start;
+        CHECK(byte <= (size_t)(begin - family) ||
+              byte >= (size_t)(begin - family) + strlen("👨‍👩‍👦"));
+    }
+    CHECK(text_draw(&t, family, white, 0, 40));
     Uint64 hits = t.hits;
     CHECK(text_draw(&t, mixed, (SDL_Color){10, 20, 30, 255}, 0, 0) && t.hits > hits);
     CHECK(SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255));

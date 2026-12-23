@@ -1,0 +1,37 @@
+"""Check the language and Scheme APIs in staged and extracted distributions."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def run(app, path, expr):
+    p = subprocess.run([app, path, "--eval", expr], cwd=path.parent,
+                       capture_output=True, timeout=20)
+    assert p.returncode == 0, (path, p.stdout, p.stderr)
+    return p.stdout.decode("utf-8").strip()
+
+
+with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
+    app = Path(sys.argv[1]).resolve()
+    for ext, mode, source, kind in [
+        ("py", "python", "def fn():\n    return 123\n", "integer"),
+        ("js", "javascript", "const value = 123;\n", "number"),
+        ("mjs", "javascript", "export const value = 123;\n", "number"),
+        ("json", "json", '{"value":123}', "number"),
+        ("c", "c", "int value = 123;\n", "number_literal"),
+    ]:
+        path = Path(tmp) / ("دنیا." + ext)
+        path.write_bytes(source.encode())
+        assert run(app, path, "(get-option 'mode)") == f'"{mode}"'
+        assert path.name in run(app, path, "(buffer-path)")
+        offset = source.index("123")
+        expr = f"(select-bytes! {offset} {offset}) (define n (syntax-node)) "
+        assert run(app, path, expr + "(car n)") == f'"{kind}"'
+        run(app, path, expr + """
+            (select-bytes! (cadr n) (caddr n))
+            (insert-text! (string-append "4" (selection-text)))
+            (execute-command 'save-buffer)
+        """)
+        assert path.read_bytes() == source.replace("123", "4123").encode()
+    print("Language and Scheme extension checks passed")

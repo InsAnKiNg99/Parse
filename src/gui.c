@@ -175,6 +175,49 @@ static size_t text_offset(const ParseString *s, size_t at, Sint32 count) {
     }
     return at;
 }
+/* One logical selection can cover several disconnected visual ranges. */
+static void paint_range(Gui *g, const ParseString *s, size_t a, size_t z, float x, float y,
+                        int style) {
+    if (a >= z)
+        return;
+#ifdef PARSE_HAVE_TTF
+    const BidiLine *line = text_layout(&g->text, s->data, s->len);
+    if (line) {
+        for (size_t i = 0; i < line->count; i++) {
+            const BidiRun *piece = &line->runs[i];
+            if (piece->hidden || a >= piece->end || z <= piece->start)
+                continue;
+            float first = text_piece_position(&g->text, s->data, piece, a);
+            float last = text_piece_position(&g->text, s->data, piece, z);
+            float left = x + SDL_min(first, last), w = SDL_fabsf(last - first);
+            if (!style)
+                fill(g, (SDL_FRect){left, y, w, g->row_h}, 5);
+            else {
+                /* Clip the original shaping. Re-shaping a substring could change joins or bidi
+                 * order. */
+                SDL_Rect prev, clip,
+                    span = {(int)SDL_floorf(left), (int)y, (int)SDL_ceilf(w), (int)g->row_h};
+                SDL_GetRenderClipRect(g->renderer, &prev);
+                if (SDL_GetRectIntersection(&prev, &span, &clip)) {
+                    SDL_SetRenderClipRect(g->renderer, &clip);
+                    text_draw_piece(&g->text, s->data, piece, col(g, style), x, y);
+                    SDL_SetRenderClipRect(g->renderer, &prev);
+                }
+            }
+        }
+        return;
+    }
+#endif
+    if (style) {
+        char saved = s->data[z];
+        s->data[z] = 0;
+        label(g, x + width(g, s->data, a), y, s->data + a, style);
+        s->data[z] = saved;
+    } else {
+        float first = position(g, s->data, s->len, a), last = position(g, s->data, s->len, z);
+        fill(g, (SDL_FRect){x + SDL_min(first, last), y, SDL_fabsf(last - first), g->row_h}, 5);
+    }
+}
 /* Preedit belongs to the input method. Only committed text changes a document. */
 static void caret(Gui *g, float x, float y) {
     float scale = (float)g->scale;
@@ -183,9 +226,7 @@ static void caret(Gui *g, float x, float y) {
         float w = width(g, g->preedit.data, g->preedit.len);
         fill(g, (SDL_FRect){x, y, w + 2, g->row_h}, 1);
         float first = position(g, g->preedit.data, g->preedit.len, g->preedit_start);
-        float last = position(g, g->preedit.data, g->preedit.len, g->preedit_end);
-        if (last != first)
-            fill(g, (SDL_FRect){x + SDL_min(first, last), y, SDL_fabsf(last - first), g->row_h}, 5);
+        paint_range(g, &g->preedit, g->preedit_start, g->preedit_end, x, y, 0);
         label(g, x, y, g->preedit.data, 2);
         fill(g, (SDL_FRect){x, y + g->row_h - 2, w, 1}, 4);
         x += first;
@@ -240,9 +281,20 @@ static bool visible_line(Gui *g, ParseView *v, SDL_FRect r, size_t line, size_t 
         return false;
     safe_display(s);
 #ifdef PARSE_HAVE_TTF
-    TextRun *run = text_run(&g->text, s->data, s->len);
-    if (run && run->rtl)
-        *x = r.x + r.w - 3 - (float)run->width;
+    const BidiLine *layout = text_layout(&g->text, s->data, s->len);
+    if (layout) {
+        float left = *x, right = r.x + r.w - 3;
+        if (layout->rtl)
+            *x = right - layout->width;
+        if (line == parse_buffer_line_at(b, v->cursor) && v->cursor >= *at &&
+            v->cursor - *at <= s->len) {
+            float pos = *x + position(g, s->data, s->len, v->cursor - *at);
+            if (pos < left)
+                *x += left - pos;
+            else if (pos > right)
+                *x -= pos - right;
+        }
+    }
 #else
     (void)x;
 #endif
@@ -253,6 +305,26 @@ static size_t hit_test(Gui *g, ParseView *v, size_t at, const ParseString *s, fl
     /* Compare measured positions at grapheme boundaries, including zero-width joins. */
     size_t low = 0, high = s->len;
     float left = position(g, s->data, s->len, 0), right = position(g, s->data, s->len, s->len);
+#ifdef PARSE_HAVE_TTF
+    const BidiLine *layout = text_layout(&g->text, s->data, s->len);
+    const BidiRun *piece = NULL;
+    if (layout) {
+        for (size_t i = 0; i < layout->count; i++) {
+            const BidiRun *p = &layout->runs[i];
+            if (p->hidden || !p->width)
+                continue;
+            piece = p;
+            if (local <= p->x + p->width)
+                break;
+        }
+        if (!piece)
+            return at;
+        low = piece->start;
+        high = piece->end;
+        left = text_piece_position(&g->text, s->data, piece, low);
+        right = text_piece_position(&g->text, s->data, piece, high);
+    }
+#endif
     bool rtl = left > right;
     while (low < high) {
         size_t mid = parse_buffer_snap(v->buffer, at + low + (high - low) / 2, false) - at;
@@ -260,7 +332,11 @@ static size_t hit_test(Gui *g, ParseView *v, size_t at, const ParseString *s, fl
             mid = parse_buffer_next(v->buffer, at + low) - at;
         if (mid >= high)
             break;
-        float x = position(g, s->data, s->len, mid);
+        float x =
+#ifdef PARSE_HAVE_TTF
+            piece ? text_piece_position(&g->text, s->data, piece, mid) :
+#endif
+                  position(g, s->data, s->len, mid);
         if (rtl ? x > local : x < local) {
             low = mid;
             left = x;
@@ -293,7 +369,7 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     if (v->top_line >= parse_buffer_line_count(b))
         v->top_line = parse_buffer_line_count(b) - 1;
 #ifdef PARSE_HAVE_SYNTAX
-    bool colored = !strcmp(parse_buffer_mode(b), "c");
+    bool colored = parse_syntax_supported(parse_buffer_mode(b));
     if (colored) {
         if (!g->syntax)
             g->syntax = parse_syntax_create();
@@ -330,12 +406,14 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
                    z = v->mark > v->cursor ? v->mark : v->cursor;
             if (v->selecting && z > at && a <= end) {
                 size_t from = a > at ? min_size(a - at, s.len) : 0, to = min_size(z - at, s.len);
-                float first = position(g, s.data, s.len, from),
-                      last = position(g, s.data, s.len, to);
-                float left = SDL_min(first, last), right = SDL_max(first, last);
-                fill(g,
-                     (SDL_FRect){x + left, y, right - left + ((z > end) ? g->char_w : 0), g->row_h},
-                     5);
+                paint_range(g, &s, from, to, x, y, 0);
+                if (z > end && at + s.len == end) {
+                    float edge = position(g, s.data, s.len, s.len);
+                    fill(g,
+                         (SDL_FRect){x + edge - (s.len && edge == 0 ? g->char_w : 0), y, g->char_w,
+                                     g->row_h},
+                         5);
+                }
             }
             label(g, x, y, s.data, 2);
 #ifdef PARSE_HAVE_SYNTAX
@@ -343,12 +421,8 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
                 for (size_t k2 = 0; k2 < spans.len; k2++) {
                     ParseSyntaxSpan *span = parse_vector_at(&spans, k2);
                     size_t left = span->start - at, right = span->end - at;
-                    if (right <= s.len && left < right) {
-                        char saved = s.data[right];
-                        s.data[right] = 0;
-                        label(g, x + width(g, s.data, left), y, s.data + left, (int)span->style);
-                        s.data[right] = saved;
-                    }
+                    if (right <= s.len && left < right)
+                        paint_range(g, &s, left, right, x, y, (int)span->style);
                 }
             }
 #endif
@@ -457,7 +531,8 @@ static const GuiCommand extra[] = {
 #endif
 #ifdef PARSE_HAVE_SYNTAX
     {"syntax-node-at", "Show syntax node at point", NULL},
-    {"select-syntax-node", "Select current C syntax node", NULL},
+    {"select-syntax-node", "Select current syntax node", NULL},
+    {"expand-syntax-selection", "Expand selection to the enclosing syntax node", NULL},
 #endif
 };
 typedef struct {
@@ -1308,10 +1383,11 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
 #ifdef PARSE_HAVE_SYNTAX
-    if (!strcmp(cmd, "syntax-node-at") || !strcmp(cmd, "select-syntax-node")) {
+    if (!strcmp(cmd, "syntax-node-at") || !strcmp(cmd, "select-syntax-node") ||
+        !strcmp(cmd, "expand-syntax-selection")) {
         ParseView *v = parse_editor_view(g->e);
-        if (strcmp(parse_buffer_mode(v->buffer), "c")) {
-            parse_editor_message(g->e, "Tree-sitter commands require C mode. Use M-x mode c.");
+        if (!parse_syntax_supported(parse_buffer_mode(v->buffer))) {
+            parse_editor_message(g->e, "Choose C, Python, JavaScript or JSON with M-x mode.");
             return;
         }
         if (!g->syntax)
@@ -1319,13 +1395,18 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         ParseString type = {0};
         size_t a, z;
         ParseStatus r = g->syntax ? parse_syntax_update(g->syntax, v->buffer) : PARSE_NOMEM;
+        size_t first = v->cursor, last = first;
+        if (v->selecting && !strcmp(cmd, "expand-syntax-selection")) {
+            first = min_size(v->cursor, v->mark);
+            last = SDL_max(v->cursor, v->mark);
+        }
         if (!r)
-            r = parse_syntax_node(g->syntax, v->cursor, &a, &z, &type);
+            r = parse_syntax_enclosing(g->syntax, first, last, &a, &z, &type);
         if (!r) {
             parse_editor_message(g->e, type.data);
-            if (!strcmp(cmd, "select-syntax-node")) {
-                v->mark = a;
-                v->cursor = z;
+            if (strcmp(cmd, "syntax-node-at")) {
+                v->mark = parse_buffer_snap(v->buffer, a, false);
+                v->cursor = parse_buffer_snap(v->buffer, z, true);
                 v->selecting = true;
             }
         } else
@@ -2068,6 +2149,26 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
                 click.button.x = g.rects[e->active].x + margin;
                 event(&g, &click);
                 if (current->cursor != sizeof urdu - 1 || parse_editor_command(e, "undo", NULL))
+                    exit_code = 1;
+                const char mixed[] = "abc שלום xyz";
+                if (parse_editor_insert(e, mixed, sizeof mixed - 1))
+                    exit_code = 1;
+                current->mark = 2;
+                current->cursor = 8;
+                current->selecting = true;
+                draw(&g);
+                const BidiLine *resolved = text_layout(&g.text, mixed, sizeof mixed - 1);
+                if (!resolved || resolved->count != 3 || !resolved->runs[1].rtl)
+                    exit_code = 1;
+                else {
+                    const BidiRun *hebrew = &resolved->runs[1];
+                    click.button.x =
+                        g.rects[e->active].x + margin + hebrew->x + hebrew->width - 0.25f;
+                    event(&g, &click);
+                    if (current->cursor != 4)
+                        exit_code = 1;
+                }
+                if (parse_editor_command(e, "undo", NULL))
                     exit_code = 1;
                 printf("Unicode cursor and click checks: %s\n", exit_code ? "failed" : "passed");
             }

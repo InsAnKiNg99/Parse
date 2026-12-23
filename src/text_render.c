@@ -37,11 +37,14 @@ void text_open(TextRenderer *t, float size) {
     add_font(t, getenv("PARSE_FALLBACK_FONT"), size);
 #ifdef _WIN32
     add_font(t, "C:/Windows/Fonts/segoeui.ttf", size);
+    add_font(t, "C:/Windows/Fonts/tahoma.ttf", size);
     add_font(t, "C:/Windows/Fonts/msyh.ttc", size);
 #else
     add_font(t, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size);
+    add_font(t, "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf", size);
     add_font(t, "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", size);
     add_font(t, "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", size);
+    add_font(t, "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf", size);
 #endif
 }
 
@@ -64,6 +67,7 @@ static void discard(TextRenderer *t, TextRun *run) {
 }
 
 static void clear_engine(TextRenderer *t) {
+    bidi_clear(&t->line);
     for (size_t i = 0; i < TEXT_SLOTS; i++)
         discard(t, &t->slots[i]);
     if (t->engine)
@@ -108,36 +112,6 @@ void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size) {
     SDL_DestroyProperties(props);
 }
 
-/* Only shape single-script RTL runs here. Mixed text needs a full bidi resolver. */
-static const char *rtl_script(const char *s, size_t n) {
-    const char *script = NULL;
-    for (size_t i = 0; i < n;) {
-        utf8proc_int32_t cp;
-        utf8proc_ssize_t k =
-            utf8proc_iterate((const utf8proc_uint8_t *)s + i, (utf8proc_ssize_t)(n - i), &cp);
-        if (k <= 0)
-            return NULL;
-        i += (size_t)k;
-        if (cp >= 0x10000)
-            return NULL;
-        int c = utf8proc_get_property(cp)->bidi_class;
-        if (c == UTF8PROC_BIDI_CLASS_L || c == UTF8PROC_BIDI_CLASS_EN ||
-            c == UTF8PROC_BIDI_CLASS_AN)
-            return NULL;
-        if (c != UTF8PROC_BIDI_CLASS_R && c != UTF8PROC_BIDI_CLASS_AL)
-            continue;
-        const char *next = cp >= 0x590 && cp <= 0x5ff ? "Hebr"
-                           : ((cp >= 0x600 && cp <= 0x6ff) || (cp >= 0x750 && cp <= 0x77f) ||
-                              (cp >= 0x870 && cp <= 0x8ff))
-                               ? "Arab"
-                               : NULL;
-        if (!next || (script && strcmp(script, next)))
-            return NULL;
-        script = next;
-    }
-    return script;
-}
-
 static bool covers(TTF_Font *font, const char *str, size_t len) {
     for (size_t i = 0; i < len;) {
         utf8proc_int32_t cp;
@@ -150,13 +124,16 @@ static bool covers(TTF_Font *font, const char *str, size_t len) {
     return true;
 }
 
-TextRun *text_run(TextRenderer *t, const char *str, size_t len) {
+static TextRun *get_run(TextRenderer *t, const char *str, size_t len, bool rtl,
+                        const char *script) {
+    Uint32 tag = script && strcmp(script, "Latn") ? TTF_StringToTag(script) : 0;
     if (!t->engine || !len || len > TEXT_BYTES)
         return NULL;
     TextRun *slot = &t->slots[0];
     for (size_t i = 0; i < TEXT_SLOTS; i++) {
         TextRun *run = &t->slots[i];
-        if (run->len == len && !memcmp(run->text->text, str, len)) {
+        if (run->len == len && run->rtl == rtl && run->script == tag &&
+            !memcmp(run->text->text, str, len)) {
             run->age = ++t->clock;
             t->hits++;
             return run;
@@ -174,10 +151,9 @@ TextRun *text_run(TextRenderer *t, const char *str, size_t len) {
             return NULL;
         discard(t, oldest);
     }
-    const char *script = rtl_script(str, len);
     TTF_Font *font = t->primary;
     /* Keep joining letters in one shaping run when a fallback covers the line. */
-    if (script && !covers(font, str, len))
+    if ((tag || rtl) && !covers(font, str, len))
         for (size_t i = 0; i < t->count; i++)
             if (covers(t->fallbacks[i], str, len)) {
                 font = t->fallbacks[i];
@@ -186,38 +162,42 @@ TextRun *text_run(TextRenderer *t, const char *str, size_t len) {
     TTF_Text *text = TTF_CreateText(t->engine, font, str, len);
     if (!text)
         return NULL;
-    bool rtl = script && TTF_SetTextScript(text, TTF_StringToTag(script)) &&
-               TTF_SetTextDirection(text, TTF_DIRECTION_RTL);
+    if (tag)
+        TTF_SetTextScript(text, tag);
+    if (rtl && !TTF_SetTextDirection(text, TTF_DIRECTION_RTL)) {
+        TTF_DestroyText(text);
+        return NULL;
+    }
     int w = 0, h = 0;
     if (!TTF_GetTextSize(text, &w, &h)) {
         TTF_DestroyText(text);
         return NULL;
     }
-    *slot = (TextRun){.text = text, .len = len, .age = ++t->clock, .width = w, .rtl = rtl};
+    *slot = (TextRun){
+        .text = text, .len = len, .age = ++t->clock, .width = w, .rtl = rtl, .script = tag};
     t->bytes += len;
     return slot;
 }
 
-static float run_position(TextRenderer *t, const char *str, size_t len, size_t offset) {
+static float run_position(TextRenderer *t, TextRun *run, const char *str, size_t len,
+                          size_t offset) {
     if (!len)
         return 0;
-    TextRun *run = text_run(t, str, len);
-    if (run && run->rtl) {
+    if (run) {
         if (!offset)
-            return (float)run->width;
+            return run->rtl ? (float)run->width : 0;
         if (offset >= len)
-            return 0;
+            return run->rtl ? 0 : (float)run->width;
         TTF_SubString sub;
-        if (TTF_GetTextSubString(run->text, (int)offset, &sub) && sub.length > 0 &&
-            sub.rect.w > 0) {
+        if ((run->rtl || run->script) && TTF_GetTextSubString(run->text, (int)offset, &sub) &&
+            sub.length > 0 && sub.rect.w > 0 && sub.offset >= 0 && (size_t)sub.offset <= offset &&
+            offset <= (size_t)sub.offset + (size_t)sub.length) {
             float part = ((float)offset - (float)sub.offset) / (float)sub.length;
-            return (float)sub.rect.x + (1 - part) * (float)sub.rect.w;
+            return (float)sub.rect.x + (run->rtl ? 1 - part : part) * (float)sub.rect.w;
         }
     }
     if (!offset)
         return 0;
-    if (run && offset >= len)
-        return (float)run->width;
     int w = 0, h = 0;
     TTF_GetStringSize(t->primary, str, offset, &w, &h);
     return run && run->rtl ? (float)(run->width - w) : (float)w;
@@ -299,14 +279,10 @@ static bool software_blit(TextRenderer *t, TextRun *run, SDL_Color color, float 
     return SDL_RenderTexture(t->renderer, run->bitmap, NULL, &rect);
 }
 
-static bool draw_span(TextRenderer *t, const char *s, size_t len, SDL_Color color, float x,
-                      float y) {
-    if (!len)
-        return true;
-    TextRun *run = text_run(t, s, len);
+static bool draw_run(TextRenderer *t, TextRun *run, SDL_Color color, float x, float y) {
     if (!run)
         return false;
-    if (!(t->software && !run->rtl && software_blit(t, run, color, x, y))) {
+    if (!(t->software && !run->rtl && !run->script && software_blit(t, run, color, x, y))) {
         if (!TTF_SetTextColor(run->text, color.r, color.g, color.b, color.a) ||
             !TTF_DrawRendererText(run->text, x, y))
             return false;
@@ -315,80 +291,103 @@ static bool draw_span(TextRenderer *t, const char *s, size_t len, SDL_Color colo
     return true;
 }
 
-static float span_width(TextRenderer *t, const char *s, size_t n) {
-    TextRun *run = text_run(t, s, n);
-    return run ? (float)run->width : run_position(t, s, n, n);
+static TextRun *piece_run(TextRenderer *t, const char *s, const BidiRun *p) {
+    return get_run(t, s + p->start, p->end - p->start, p->rtl, p->script);
 }
-
-/* Measurement, hit testing and rendering split the same byte ranges. */
-static float layout_text(TextRenderer *t, const char *s, size_t len, size_t offset,
-                         const SDL_Color *color, float x, float y) {
+const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len) {
+    if (!t->engine || !len || len > TEXT_BYTES)
+        return NULL;
+    if (t->line.len == len && !memcmp(t->line.key, s, len))
+        return &t->line;
+    size_t i = 0;
+    while (i < len && (unsigned char)s[i] < 128)
+        i++;
+    if (i == len)
+        return NULL;
+    BidiLine line = {0};
+    if (!bidi_resolve(&line, s, len))
+        return NULL;
+    for (i = 0; i < line.count; i++) {
+        BidiRun *p = &line.runs[i];
+        p->x = line.width;
+        if (p->hidden)
+            continue;
+        if (p->emoji && emoji_texture(t, s + p->start, p->end - p->start, p->emoji))
+            p->width = (float)TTF_GetFontHeight(t->primary);
+        else {
+            p->emoji = 0;
+            TextRun *run = piece_run(t, s, p);
+            if (!run) {
+                bidi_clear(&line);
+                return NULL;
+            }
+            p->width = (float)run->width;
+        }
+        line.width += p->width;
+    }
+    bidi_clear(&t->line);
+    t->line = line;
+    return &t->line;
+}
+TextRun *text_run(TextRenderer *t, const char *s, size_t len) {
+    const BidiLine *line = text_layout(t, s, len);
+    if (line && line->count == 1)
+        return piece_run(t, s, &line->runs[0]);
+    return get_run(t, s, len, false, NULL);
+}
+float text_piece_position(TextRenderer *t, const char *s, const BidiRun *p, size_t offset) {
+    if (offset <= p->start)
+        return p->x + (p->rtl ? p->width : 0);
+    if (offset >= p->end)
+        return p->x + (p->rtl ? 0 : p->width);
+    if (p->hidden || p->emoji)
+        return p->x;
+    return p->x +
+           run_position(t, piece_run(t, s, p), s + p->start, p->end - p->start, offset - p->start);
+}
+float text_position(TextRenderer *t, const char *s, size_t len, size_t offset) {
     if (!len)
         return 0;
-    size_t start = 0;
-    float advance = 0;
-    for (size_t i = 0; i < len;) {
-        const char *lead = memchr(s + i, 0xf0, len - i);
-        if (!lead)
-            break;
-        i = (size_t)(lead - s);
-        utf8proc_int32_t cp;
-        utf8proc_ssize_t n = utf8proc_iterate((const utf8proc_uint8_t *)lead,
-                                              (utf8proc_ssize_t)SDL_min(len - i, 4u), &cp);
-        if (n <= 0 || (size_t)n > len - i)
-            break;
-        size_t at = i;
-        i += (size_t)n;
-        int cls = utf8proc_get_property(cp)->boundclass;
-        if (cls != UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC &&
-            cls != UTF8PROC_BOUNDCLASS_REGIONAL_INDICATOR)
-            continue;
-        utf8proc_int32_t prev = cp, state = 0;
-        while (i < len) {
-            utf8proc_int32_t next;
-            utf8proc_ssize_t k = utf8proc_iterate((const utf8proc_uint8_t *)s + i,
-                                                  (utf8proc_ssize_t)SDL_min(len - i, 4u), &next);
-            if (k <= 0 || utf8proc_grapheme_break_stateful(prev, next, &state))
-                break;
-            prev = next;
-            i += (size_t)k;
+    if (offset > len)
+        offset = len;
+    const BidiLine *line = text_layout(t, s, len);
+    if (line) {
+        /* At a direction change use the leading edge of the following logical run. */
+        for (size_t i = 0; i < line->count; i++) {
+            const BidiRun *p = &line->runs[i];
+            if (offset >= p->start && (offset < p->end || (offset == len && p->end == len)))
+                return text_piece_position(t, s, p, offset);
         }
-        SDL_Texture *img = emoji_texture(t, lead, i - at, (Uint32)cp);
-        if (!img)
-            continue;
-        if (offset < at && !color)
-            return advance + run_position(t, s + start, at - start, offset - start);
-        if (color && !draw_span(t, s + start, at - start, *color, x + advance, y))
-            return -1;
-        advance += span_width(t, s + start, at - start);
-        if (offset < i)
-            return advance;
-        float height = (float)TTF_GetFontHeight(t->primary);
-        SDL_FRect box = {x + advance, y, height, height};
-        if (color && !SDL_RenderTexture(t->renderer, img, NULL, &box))
-            return -1;
-        advance += height;
-        start = i;
     }
-    if (color)
-        return draw_span(t, s + start, len - start, *color, x + advance, y) ? advance : -1;
-    if (start && offset == len)
-        return advance + span_width(t, s + start, len - start);
-    return advance + run_position(t, s + start, len - start, offset - start);
-}
-
-float text_position(TextRenderer *t, const char *s, size_t len, size_t offset) {
-    return layout_text(t, s, len, SDL_min(offset, len), NULL, 0, 0);
+    return run_position(t, get_run(t, s, len, false, NULL), s, len, offset);
 }
 float text_width(TextRenderer *t, const char *s, size_t len) {
-    if (!len)
-        return 0;
-    TextRun *run = text_run(t, s, len);
-    if (run && run->rtl)
-        return (float)run->width;
-    return text_position(t, s, len, len);
+    const BidiLine *line = text_layout(t, s, len);
+    if (line)
+        return line->width;
+    return run_position(t, get_run(t, s, len, false, NULL), s, len, len);
+}
+bool text_draw_piece(TextRenderer *t, const char *s, const BidiRun *p, SDL_Color color, float x,
+                     float y) {
+    if (p->hidden)
+        return true;
+    if (p->emoji) {
+        SDL_Texture *img = emoji_texture(t, s + p->start, p->end - p->start, p->emoji);
+        SDL_FRect box = {x + p->x, y, p->width, p->width};
+        return img && SDL_RenderTexture(t->renderer, img, NULL, &box);
+    }
+    return draw_run(t, piece_run(t, s, p), color, x + p->x, y);
 }
 bool text_draw(TextRenderer *t, const char *s, SDL_Color color, float x, float y) {
-    size_t n = strlen(s);
-    return layout_text(t, s, n, n, &color, x, y) >= 0;
+    size_t len = strlen(s);
+    if (!len)
+        return true;
+    const BidiLine *line = text_layout(t, s, len);
+    if (!line)
+        return draw_run(t, get_run(t, s, len, false, NULL), color, x, y);
+    for (size_t i = 0; i < line->count; i++) {
+        if (!text_draw_piece(t, s, &line->runs[i], color, x, y))
+            return false;
+    }
+    return true;
 }

@@ -11,6 +11,28 @@
 
 The interpreter and registered callbacks live on the main thread; always treat configuration and scripts as trusted code. There is no permission sandbox. Script evaluation can block the UI.
 
+## Selection and syntax APIs in 0.3.0 Preview 1
+
+| Scheme call | Result or effect |
+|---|---|
+| `(buffer-path)` | Current path as a string, empty for an unnamed buffer |
+| `(point-byte)` | Zero-based UTF-8 byte offset of the cursor |
+| `(selection-text)` | Selected string in document order or `#f` |
+| `(select-bytes! mark point)` | Set both ends of the selection. Equal values move the caret and clear the selection. |
+| `(syntax-node)` | List of node type string, start byte and exclusive end byte, or `#f` when unavailable |
+
+Selections use half-open byte ranges in logical order. You can pass the endpoints in reverse. An invalid offset or a boundary inside a grapheme raises a Scheme error and leaves the selection unchanged. `insert-text!` replaces an active selection in one undoable edit. Syntax reads parse a snapshot on demand, so avoid calling `syntax-node` in tight loops. They share the 8 MiB syntax limit.
+
+```scheme
+(register-command! 'select-expression "Select the syntax node at point"
+  (lambda (arg)
+    (let ((node (syntax-node)))
+      (if node (select-bytes! (cadr node) (caddr node))))))
+(define-mode-key! 'python "C-c s" 'select-expression)
+```
+
+Try `parse --init examples/wrap-selection.scm` from the project directory. Select some text and press F8 to wrap it in parentheses. Use Undo to restore the original selection text.
+
 ## Native C SDK
 
 Include `parse/extension.h`, implement `int parse_extension_init(const ParseExtensionApi *api)`, check ABI version and struct size, register commands through the supplied interface. Zero means success. Code executed through libtcc has the same privileges and address-space access as Parse.
@@ -35,7 +57,7 @@ Recursive saves from a callback are rejected. If a callback fails, the file has 
 
 ## Language modes
 
-The status line shows the active buffer mode. Parse recognizes C (.c and .h), Scheme (.scm and .s7), Python (.py), shell (.sh), Markdown (.md) and TOML (.toml). Other files start in text mode. Generated buffers use special mode. Detection uses lowercase filename extensions. All panes showing one buffer share its mode.
+The status line shows the active buffer mode. Parse recognizes C (.c and .h), Scheme (.scm and .s7), Python (.py and .pyw), JavaScript (.js, .jsx, .cjs and .mjs), JSON (.json and .jsonc), shell (.sh), Markdown (.md) and TOML (.toml). Other files start in text mode. Generated buffers use special mode. Detection uses lowercase filename extensions. All panes showing one buffer share its mode.
 
 Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A custom mode name can contain up to 64 lowercase ASCII letters, digits and hyphens. Changing mode leaves document contents and the modified flag alone.
 
@@ -45,7 +67,7 @@ Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A 
 (get-option 'mode)
 ```
 
-The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C uses Tree-sitter for syntax and selection. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.
+The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C, Python, JavaScript and JSON use Tree-sitter for syntax and selection. JavaScript and JSON modes do not execute external programs. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.
 
 ## Document markers in C
 

@@ -8,7 +8,7 @@ jobs:
     container: debian:trixie
     steps:
       - name: Install build dependencies
-        run: apt-get update && apt-get install -y xvfb xauth xdotool x11-utils desktop-file-utils fonts-dejavu-core fonts-noto-color-emoji bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libgl1-mesa-dri libegl1 libgl1 libpcre2-dev libsodium-dev libarchive-dev libcurl4-openssl-dev
+        run: apt-get update && apt-get install -y xvfb xauth xdotool x11-utils desktop-file-utils fonts-dejavu-core fonts-noto-color-emoji fonts-noto-core bash ca-certificates python3 openssl git gcc libc6-dev cmake ninja-build libsdl3-dev libsdl3-ttf-dev libgl1-mesa-dri libegl1 libgl1 libfribidi-dev libpcre2-dev libsodium-dev libarchive-dev libcurl4-openssl-dev
       - name: Check out the triggering SHA-256 commit
         shell: bash
         run: |
@@ -42,9 +42,10 @@ jobs:
         run: |
           mkdir "Linux Test"
           tar -xzf parse-linux-x86_64.tar.gz -C "Linux Test"
-          test "$("Linux Test/bin/parse" --version)" = "Parse 0.3.0"
+          test "$("Linux Test/bin/parse" --version)" = "Parse 0.3.0-preview.1"
           "Linux Test/bin/parse-pkg" --help
           python3 tests/test_unicode_cli.py "Linux Test/bin/parse"
+          python3 tests/test_languages_cli.py "Linux Test/bin/parse"
           desktop-file-validate "Linux Test/share/applications/io.github.InsAnKiNg99.Parse.desktop"
           xvfb-run -a python3 tests/test_desktop.py "Linux Test/bin/parse"
       - uses: actions/upload-artifact@v4
@@ -67,7 +68,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: diffutils zstd mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-openssl
+          install: diffutils zstd mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-sdl3-ttf mingw-w64-ucrt-x86_64-fribidi mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-libsodium mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-openssl
       - name: Build the private package libraries
         shell: msys2 {0}
         run: |
@@ -108,7 +109,7 @@ jobs:
         run: |
           set -e
           python -m zipfile -e parse-windows-x86_64-portable.zip "Windows Test"
-          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.3.0"
+          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.3.0-preview.1"
           "Windows Test/Parse/bin/parse.exe" --portable --smoke-test
           python tests/test_desktop.py "Windows Test/Parse/bin/parse.exe"
       - name: Sample the full Windows idle working set
@@ -154,7 +155,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.repository == 'InsAnKiNg99/Parse' &&
-      github.event.head_commit.message == 'Release Parse v0.3.0'
+      github.event.head_commit.message == 'Release Parse v0.3.0-preview.1'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -175,34 +176,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.3.0
+          tag=v0.3.0-preview.1
           assets=(parse-linux-x86_64.tar.gz parse-windows-x86_64-portable.zip parse-windows-runtime-sources.zip)
           tar -tzf "${assets[0]}" > /dev/null
           unzip -tq "${assets[1]}"
           unzip -tq "${assets[2]}"
           sha256sum "${assets[@]}" | tee SHA256SUMS
           cat > notes.md <<'NOTES'
-          Parse 0.3.0 adds Unicode-aware case-insensitive search and PCRE2 regex find and replace. Searches start in literal, case-sensitive mode unless you change your settings.
+          **Incomplete development preview of Parse 0.3.0.** This build adds experimental features on top of the existing v0.3.0 tag. The [original 0.3.0 downloads](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0) remain available. Extract into a fresh directory and keep backups of important files.
 
-          **Find** — Open Find with Ctrl+S in the default keymap or Ctrl+F in desktop mode. Toggle regex with Alt+R and ignore case with Alt+C. Up and Down recall recent patterns. F3 and Shift+F3 repeat in either direction.
+          **Mixed writing directions** — FriBidi resolves Arabic, Urdu, Hebrew, Latin text and digits on visible lines. Selection, mouse hit testing and syntax colors use the same visual runs. Horizontal arrow keys still follow logical order.
 
-          **Replace** — Press Ctrl+Shift+H, enable regex, enter `(\w+)-(\d+)` and then `$2:$1` to change `item-42` to `42:item`. Use `M-x count-matches` first to check the scope. Ctrl+Z undoes the whole change. Large replacements that exceed the undo budget are refused.
+          **Language tools** — Python, JavaScript and JSON join C. Try `M-x syntax-node-at`, `select-syntax-node` and `expand-syntax-selection`. Switch grammars with `M-x mode python`.
 
-          **Preferences** — Use `M-x customize` and `M-x save-settings` to keep both switches. See the [keyboard guide](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0/docs/shortcuts.md) for commands, capture syntax and limits.
+          **Scheme extensions** — Read selected text, select grapheme-safe byte ranges and inspect the syntax node at point. See the [extension guide](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.1/docs/extensions.md).
 
           **Desktop checks** — The release workflow verifies the Windows executable icons and both live window icons. It validates the Linux launcher, checks the installed artwork and exercises editing, undo, redo and saving on both systems.
 
           **Windows x86-64** — Download **parse-windows-x86_64-portable.zip**, extract the entire folder to a writable location and open **Parse.cmd**. All required non-system DLLs are included. Settings are saved in bin/parse.toml with Alt+X followed by save-settings. For software rendering run Parse.cmd --software.
 
-          **Linux x86-64** — Extract **parse-linux-x86_64.tar.gz** in a new directory and run ./bin/parse --portable. The Debian 13 build uses system SDL3, SDL3_ttf, PCRE2 (`libpcre2-8-0`), libarchive, libsodium and libcurl. See the README for dependencies.
+          **Linux x86-64** — Extract **parse-linux-x86_64.tar.gz** in a new directory and run ./bin/parse --portable. The Debian 13 build uses system SDL3, SDL3_ttf, FriBidi (`libfribidi0`), PCRE2 (`libpcre2-8-0`), libarchive, libsodium and libcurl. See the README for dependencies.
 
           **Getting started** — Use Alt+X to find commands, Ctrl+O to open a file and Ctrl+Shift+S for Save As. Use Ctrl+X then Ctrl+S to save with Emacs keys, or Ctrl+S with desktop keys. The runtime source ZIP is a companion for developers. SHA256SUMS covers all three downloads.
 
-          **Known limitations** — The binaries are unsigned. Software rendering is tested in Win32 and X11 windows. Physical GPU drivers and interactive input methods need additional hardware validation. Mixed-direction paragraphs and some ligature positions remain approximate. Glyph coverage depends on installed fonts. Compilers, libtcc and external script interpreters are separate. Only load trusted code. Emacs Lisp packages require manual ports.
+          **Known limitations** — The binaries are unsigned. Software rendering is tested in Win32 and X11 windows. Physical GPU drivers and interactive input methods need additional hardware validation. Long clipped lines may lose directional context. Ligature caret positions and complex-script fallback remain approximate. Glyph coverage depends on installed fonts. Compilers, libtcc and external script interpreters are separate. Only load trusted code. Emacs Lisp packages require manual ports.
           NOTES
           echo "" >> notes.md
           echo "[Build and verification logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> notes.md
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-          gh release create "$tag" --target "$GITHUB_SHA" --latest \
-            --title "Parse 0.3.0" --notes-file notes.md "${assets[@]}" SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Parse 0.3.0 Preview 1 (incomplete)" --notes-file notes.md "${assets[@]}" SHA256SUMS
           gh release view "$tag" --json url,isDraft,isPrerelease,assets

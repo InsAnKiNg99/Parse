@@ -203,6 +203,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `end-of-line` | Move to line end |
 | `eval-buffer` | Evaluate current trusted Scheme buffer |
 | `eval-expression` | Evaluate trusted Scheme |
+| `expand-syntax-selection` | Select the next enclosing syntax node |
 | `execute-command` | Open the M-x palette |
 | `find-file` | Open an existing UTF-8 file |
 | `find-next` | Repeat the last search forward |
@@ -265,7 +266,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `select-all` | Select the entire document |
 | `select-buffer` | Visit buffer by number |
 | `select-line` | Select the current line |
-| `select-syntax-node` | Select current C syntax node |
+| `select-syntax-node` | Select current C, Python, JavaScript or JSON syntax node |
 | `select-word` | Select the word under the cursor |
 | `set-mark` | Begin selection |
 | `set-variable` | Set an option with NAME VALUE |

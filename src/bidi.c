@@ -1,0 +1,147 @@
+#include "bidi.h"
+#include "utf8proc.h"
+#include <fribidi.h>
+#include <stdlib.h>
+#include <string.h>
+
+void bidi_clear(BidiLine *line) {
+    free(line->key);
+    free(line->runs);
+    *line = (BidiLine){0};
+}
+static const char *script_for(FriBidiChar cp, FriBidiCharType type) {
+    if (cp >= 0x590 && cp <= 0x5ff)
+        return "Hebr";
+    if (cp >= 0x700 && cp <= 0x74f)
+        return "Syrc";
+    if (cp >= 0x780 && cp <= 0x7bf)
+        return "Thaa";
+    if (type == FRIBIDI_TYPE_AL)
+        return "Arab";
+    if (cp >= 0x900 && cp <= 0x97f)
+        return "Deva";
+    if (cp >= 0x980 && cp <= 0x9ff)
+        return "Beng";
+    if (cp >= 0xb80 && cp <= 0xbff)
+        return "Taml";
+    if (cp >= 0xe00 && cp <= 0xe7f)
+        return "Thai";
+    if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z'))
+        return "Latn";
+    return NULL;
+}
+static bool control(FriBidiChar cp) {
+    return cp == 0x061c || cp == 0x200e || cp == 0x200f || (cp >= 0x202a && cp <= 0x202e) ||
+           (cp >= 0x2066 && cp <= 0x2069);
+}
+typedef struct {
+    size_t byte, group;
+    bool boundary;
+} Unit;
+bool bidi_resolve(BidiLine *out, const char *text, size_t length) {
+    if (!length || length > 32768 || !text)
+        return false;
+    FriBidiChar *chars = malloc(length * sizeof *chars);
+    FriBidiCharType *types = malloc(length * sizeof *types);
+    FriBidiBracketType *brackets = malloc(length * sizeof *brackets);
+    FriBidiLevel *levels = malloc(length * sizeof *levels);
+    FriBidiStrIndex *map = malloc(length * sizeof *map);
+    Unit *units = calloc(length, sizeof *units);
+    BidiRun *logical = NULL;
+    BidiLine line = {0};
+    bool ok = false;
+    if (!chars || !types || !brackets || !levels || !map || !units)
+        goto done;
+    FriBidiStrIndex n = 0;
+    utf8proc_int32_t previous = 0, state = 0;
+    for (size_t i = 0; i < length;) {
+        utf8proc_int32_t cp;
+        utf8proc_ssize_t k = utf8proc_iterate((const utf8proc_uint8_t *)text + i,
+                                              (utf8proc_ssize_t)(length - i), &cp);
+        if (k <= 0)
+            goto done;
+        chars[n] = (FriBidiChar)cp;
+        map[n] = n;
+        units[n].byte = i;
+        units[n].boundary = !n || utf8proc_grapheme_break_stateful(previous, cp, &state);
+        previous = cp;
+        n++;
+        i += (size_t)k;
+    }
+    FriBidiParType base = FRIBIDI_PAR_ON;
+    fribidi_get_bidi_types(chars, n, types);
+    fribidi_get_bracket_types(chars, n, types, brackets);
+    if (!fribidi_get_par_embedding_levels_ex(types, brackets, n, &base, levels) ||
+        !fribidi_reorder_line(0, types, n, 0, base, levels, NULL, map))
+        goto done;
+    line.rtl = FRIBIDI_IS_RTL(base) != 0;
+    logical = calloc((size_t)n, sizeof *logical);
+    if (!logical)
+        goto done;
+    size_t groups = 0;
+    FriBidiLevel last_level = 0;
+    /* Do not reverse the bytes of RTL text. HarfBuzz shapes each logical slice. */
+    for (FriBidiStrIndex i = 0; i < n;) {
+        FriBidiStrIndex end = i + 1;
+        while (end < n && !units[end].boundary)
+            end++;
+        FriBidiChar cp = chars[i];
+        int cls = utf8proc_get_property((utf8proc_int32_t)cp)->boundclass;
+        bool emoji = (cls == UTF8PROC_BOUNDCLASS_REGIONAL_INDICATOR ||
+                      (cls == UTF8PROC_BOUNDCLASS_EXTENDED_PICTOGRAPHIC &&
+                       (cp >= 0x10000 || (end > i + 1 && chars[i + 1] == 0xfe0f))) ||
+                      (end > i + 1 && chars[end - 1] == 0x20e3)) &&
+                     !(end > i + 1 && chars[i + 1] == 0xfe0e);
+        const char *script = script_for(cp, types[i]);
+        BidiRun *run = groups ? &logical[groups - 1] : NULL;
+        bool space_break = i && (levels[i] & 1) && ((cp == ' ') != (chars[i - 1] == ' '));
+        if (!run || space_break || levels[i] != last_level || emoji || run->emoji || control(cp) ||
+            run->hidden || (script && run->script && strcmp(script, run->script))) {
+            run = &logical[groups++];
+            run->start = units[i].byte;
+            run->rtl = (levels[i] & 1) != 0;
+            run->emoji = emoji ? cp : 0;
+            run->hidden = control(cp);
+            last_level = levels[i];
+        }
+        if (script)
+            run->script = script;
+        run->end = end < n ? units[end].byte : length;
+        for (; i < end; i++)
+            units[i].group = groups - 1;
+    }
+    if (!groups)
+        goto done;
+    line.runs = calloc(groups, sizeof *line.runs);
+    line.key = malloc(length);
+    if (!line.runs || !line.key)
+        goto done;
+    memcpy(line.key, text, length);
+    line.len = length;
+    for (FriBidiStrIndex i = 0; i < n; i++) {
+        if (map[i] < 0 || map[i] >= n || units[map[i]].group >= groups)
+            goto done;
+        BidiRun *run = &logical[units[map[i]].group];
+        if (run->end) {
+            if (line.count >= groups)
+                goto done;
+            line.runs[line.count++] = *run;
+            run->end = 0;
+        }
+    }
+    if (line.count != groups)
+        goto done;
+    *out = line;
+    ok = true;
+done:
+    if (!ok)
+        bidi_clear(&line);
+    free(logical);
+    free(chars);
+    free(types);
+    free(brackets);
+    free(levels);
+    free(map);
+    free(units);
+    return ok;
+}

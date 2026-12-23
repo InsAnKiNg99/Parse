@@ -6,7 +6,9 @@
 
 <p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
 
-**Parse 0.3.0** supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+**Parse 0.3.0 Preview 1 is an incomplete development build.** This branch includes experimental changes built on the [original v0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0). Extract the preview into a separate folder and back up important files.
+
+Parse supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
 
@@ -18,7 +20,9 @@
 - SDL3 accelerated and software rendering with a reusable glyph atlas, cached text layouts and system font fallback through SDL3_ttf.
 - Emacs-inspired prefix key sequences, command palette, help prompts, and runtime settings.
 - Embedded s7 Scheme with evaluation, buffer access, registered commands, keybindings, option inspection and after-save callbacks.
-- C Tree-sitter parser, incremental reparse, syntax colors and syntax node inspection/selection.
+- Tree-sitter highlighting, syntax inspection and structural selection for C, Python, JavaScript and JSON.
+- Mixed-direction text with FriBidi, grapheme-aware selections and contextual shaping.
+- Scheme extensions can inspect syntax and edit selected ranges. Try [wrap-selection.scm](examples/wrap-selection.scm).
 - Asynchronous external processes with bounded captured output and cancellation.
 - TinyCC compile/run and trusted libtcc 0.9.27 in-memory C extension SDK.
 - Directory buffers, recursive folder copies, rename, move and explicit nonrecursive deletion.
@@ -27,10 +31,10 @@
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download Parse for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0)
+## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.1)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
-- **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
+- **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0` and `libfribidi0`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
 - Verify your archive against the release's `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. These binaries are unsigned. The separate Windows runtime source archive is for developers.
 
 Press Alt+X and enter `customize`. Use `save-settings` to persist preferences in `bin/parse.toml`. External compilers and script interpreters are separate.
@@ -52,19 +56,21 @@ Make sure `~/.local/bin` is on your desktop session's PATH. The launcher uses th
 
 Open [GitHub Actions](https://github.com/InsAnKiNg99/Parse/actions), select a successful build and download its platform artifact. Use a signed-in GitHub account. The Windows portable artifact wraps the verified ZIP in an Actions download. The Windows UCRT64 development archive and Linux archive use system libraries. They include the editor, package helper, headers, examples, documentation and license notices.
 
-- Windows x86-64 users can extract `parse-windows-ucrt64` and run `./bin/parse.exe --portable` in an MSYS2 UCRT64 shell after installing the runtime packages with `pacman -S --needed mingw-w64-ucrt-x86_64-{sdl3,sdl3-ttf,pcre2,libsodium,libarchive,curl}`.
+- Windows x86-64 users can extract `parse-windows-ucrt64` and run `./bin/parse.exe --portable` in an MSYS2 UCRT64 shell after installing the runtime packages with `pacman -S --needed mingw-w64-ucrt-x86_64-{sdl3,sdl3-ttf,fribidi,pcre2,libsodium,libarchive,curl}`.
 - Debian 13 x86-64 users can unzip the Linux artifact, extract its tar.gz file with `tar xzf parse-linux-x86_64.tar.gz` in a fresh directory and run `./bin/parse --portable`. The Debian dependencies in the build instructions include the required runtime libraries.
 
 ## Build
 
-Requires a C17 compiler, CMake 3.20+, Ninja, PCRE2 10.42+ (8-bit library with Unicode support) and SDL3 3.2+ for the GUI. SDL3_ttf 3.2+ is strongly recommended for international glyph rendering. s7, utf8proc, Tree-sitter's C runtime and C grammar, and tomlc17 are vendored with their own licenses.
+Requires a C17 compiler, CMake 3.20+, Ninja, PCRE2 10.42+ (8-bit library with Unicode support) and SDL3 3.2+ for the GUI. International text rendering uses SDL3_ttf 3.2+ and FriBidi 1.0+. s7, utf8proc, Tree-sitter's C runtime and C grammar, and tomlc17 are vendored with their own licenses.
+
+When Tree-sitter is enabled, the first configure downloads Python, JavaScript and JSON grammar sources pinned by version and SHA-256 in [grammars.cmake](cmake/grammars.cmake). The resulting application parses offline. To build offline, point `FETCHCONTENT_SOURCE_DIR_GRAMMAR_PYTHON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JAVASCRIPT` and `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JSON` at the corresponding unpacked sources. `-DPARSE_TREE_SITTER=OFF` disables syntax support for a minimal build.
 
 ### Linux (Debian 13 or a distribution providing SDL3)
 
 Install your distribution's C compiler, CMake, Ninja and SDL3/SDL3_ttf development packages. For example on Debian 13:
 
 ```sh
-sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev libpcre2-dev libsodium-dev libarchive-dev libcurl4-openssl-dev python3 openssl
+sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev libfribidi-dev fonts-noto-core libpcre2-dev libsodium-dev libarchive-dev libcurl4-openssl-dev python3 openssl
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
@@ -78,7 +84,7 @@ If installed under a custom prefix, configure with `-DCMAKE_PREFIX_PATH=/path/to
 Open the MSYS2 UCRT64 shell and install the dependencies used by [CI](.github/workflows/ci.yml).
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,sdl3,sdl3-ttf,pcre2,libsodium,libarchive,curl,python,openssl}
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,sdl3,sdl3-ttf,fribidi,pcre2,libsodium,libarchive,curl,python,openssl}
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug
@@ -119,7 +125,7 @@ The editor previews input method composition at the caret in documents and promp
 
 ### International text and rendering
 
-Parse shapes and right-aligns single-script Arabic (including Urdu) and Hebrew lines with compatible fonts. Horizontal keyboard movement follows logical text order. Mixed scripts, RTL text with numbers and some ligature positions remain approximate. This version does not implement the full Unicode bidirectional algorithm.
+FriBidi resolves the visible line into visual runs. Parse shapes each run in logical order, keeping Urdu, Arabic, Hebrew, Latin text, emoji and digits together on a single line. Mouse hit testing, syntax colors and selections use these same runs. Arrow keys follow logical text order. Stored bytes stay in their original order. Direction at a clipped line edge, positions inside ligatures and complex-script font fallback can still be approximate. Install `fonts-noto-core` on Debian for additional coverage, including Urdu punctuation.
 
 For missing characters, set `PARSE_FALLBACK_FONT` to an absolute font file path before startup. Parse tries that font before system alternatives. On Debian, optional packages `fonts-noto-cjk`, `fonts-noto-core` and `fonts-noto-color-emoji` extend coverage. Windows uses installed Segoe fonts and Microsoft YaHei when available. Emoji coverage and joined sequences depend on the installed font.
 
@@ -189,7 +195,7 @@ Install TinyCC separately (its license is LGPL). `PARSE_TCC` can point to your c
 - `M-x run-command gcc -Wall example.c -o example`: launch explicit argv, no shell expansion.
 - `M-x cancel-process` terminates the current subprocess.
 - `M-x next-error` (M-g n) and `M-x previous-error` (M-g p) jump to source locations in the latest process output. Navigation wraps, skips unavailable files and keeps open buffers intact. The parser accepts plain GCC, Clang and MSVC locations and treats reported columns as one-based grapheme positions. Tabs or byte-based compiler columns can cause offsets. Relative paths resolve from the editor's working directory.
-- `M-x syntax-node-at`; `M-x select-syntax-node`: inspect/choose a C syntax node.
+- `M-x syntax-node-at` shows the node at point. Run `M-x select-syntax-node` and repeat `M-x expand-syntax-selection` to select successively larger expressions. Use these commands in C, Python, JavaScript or JSON mode.
 - `M-x compile-trusted-extension yes`: requires an explicitly supplied compatible shared libtcc. Native code executes unrestricted in the editor process; see docs/extensions.md.
 
 To test the trusted libtcc extension SDK, build TinyCC 0.9.27 with a shared libtcc, then configure CMake with `-DPARSE_TEST_LIBTCC=/path/libtcc.so -DPARSE_TEST_TCC_ROOT=/path/lib/tcc`.
@@ -225,7 +231,7 @@ Original Parse code: MIT. Vendored dependencies retain their original licenses; 
 Extract the Windows development artifact. Open an MSYS2 UCRT64 shell in the extracted folder and run the commands below. The helper uses the DLLs installed on your machine and creates a new directory. Leave out `--with-packages` for an editor-only copy.
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-{binutils,python,sdl3,sdl3-ttf,pcre2,libsodium,libarchive,curl}
+pacman -S --needed mingw-w64-ucrt-x86_64-{binutils,python,sdl3,sdl3-ttf,fribidi,pcre2,libsodium,libarchive,curl}
 python share/parse/tools/portable_windows.py . ../ParsePortable --runtime "$(cygpath -w /ucrt64/bin)" --with-packages
 ```
 

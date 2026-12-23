@@ -34,6 +34,7 @@ for file in "$bundle"/bin/*.dll; do
     fi
   done < <(awk -v pkg="$owner" '$1==pkg {sub(/^[^ ]+ +/, ""); print}' "$index" | grep '^/ucrt64/share/licenses/')
   case "${owner#mingw-w64-ucrt-x86_64-}" in
+    fribidi) base=fribidi ;;
     glib2) base=glib2 ;;
     gettext-runtime|gettext) base=gettext ;;
     libiconv) base=libiconv ;;

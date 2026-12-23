@@ -1,0 +1,23 @@
+#ifndef PARSE_BIDI_H
+#define PARSE_BIDI_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+typedef struct {
+    size_t start, end;
+    const char *script;
+    uint32_t emoji;
+    float x, width;
+    bool rtl, hidden;
+} BidiRun;
+typedef struct {
+    char *key;
+    size_t len, count;
+    bool rtl;
+    float width;
+    BidiRun *runs;
+} BidiLine;
+/* Visual runs reference the original logical UTF-8 bytes. */
+bool bidi_resolve(BidiLine *out, const char *text, size_t length);
+void bidi_clear(BidiLine *line);
+#endif

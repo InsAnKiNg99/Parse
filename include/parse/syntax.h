@@ -7,6 +7,9 @@ typedef struct {
     unsigned style;
 } ParseSyntaxSpan;
 ParseSyntax *parse_syntax_create(void);
+bool parse_syntax_supported(const char *mode);
+ParseStatus parse_syntax_enclosing(ParseSyntax *s, size_t at, size_t limit, size_t *start,
+                                   size_t *end, ParseString *type);
 ParseStatus parse_syntax_spans(ParseSyntax *s, size_t start, size_t end, ParseVector *out);
 void parse_syntax_destroy(ParseSyntax *s);
 ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b);

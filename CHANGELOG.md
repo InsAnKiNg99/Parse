@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0-preview.1 (incomplete)
+
+This experimental build follows the original v0.3.0 release. The original tag and downloads remain available.
+
+- Resolve mixed writing directions with FriBidi. Use visual runs for drawing, selection, mouse placement and syntax colors.
+- Add Linux and Windows fallback font choices and recognize emoji variation sequences.
+- Add Python, JavaScript and JSON to Tree-sitter and support structural selection expansion. Rebuild syntax state after switching modes without editing.
+- Add Scheme access to the active file, cursor, selection and syntax node. Reject grapheme-splitting selection ranges.
+- Test mixed-direction drawing and clicks, incremental parsing, Unicode file paths and extension-driven edits.
+
 ## 0.3.0
 
 - Add Unicode-aware case-insensitive search and PCRE2 regular expressions to Find, Replace and Replace All. Use Alt+C and Alt+R independently.
