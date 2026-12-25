@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest a focused improvement to Parse
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow
+      description: What limitation or user task would this address?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the smallest useful version of the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Include workarounds or related commands, if any.
+  - type: textarea
+    id: tradeoffs
+    attributes:
+      label: Trade-offs
+      description: Consider performance, portability, accessibility and compatibility.
