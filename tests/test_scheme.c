@@ -98,6 +98,14 @@ int main(void) {
     CHECK(!parse_read_file("hook-file.txt", &out) && !strcmp(out.data, "!"));
     CHECK(!parse_scheme_eval(&e, "(remove-hook! 'before-save 'save-buffer)", &out));
     CHECK(parse_scheme_eval(&e, "(add-hook! 'bad 'saved)", &out) == PARSE_INVALID);
+    CHECK(!parse_scheme_eval(
+        &e, "(register-command! 'refuse \"Reject save\" (lambda (path) (error 'test \"stop\"))) "
+            "(add-hook! 'before-save 'refuse)", &out));
+    CHECK(parse_scheme_eval(&e, "(execute-command 'save-buffer)", &out) == PARSE_INVALID);
+    CHECK(!e.running_after_save && !parse_read_file("hook-file.txt", &out) &&
+          !strcmp(out.data, "!"));
+    CHECK(!parse_scheme_eval(&e, "(remove-hook! 'before-save 'refuse)", &out));
+    CHECK(!parse_editor_command(&e, "save-buffer", NULL));
     remove("hook-file.txt");
     remove("scheme-save.txt");
     parse_string_destroy(&out);

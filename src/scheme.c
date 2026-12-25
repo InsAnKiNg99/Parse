@@ -13,6 +13,8 @@ typedef struct {
 typedef struct {
     s7_scheme *sc;
     ParseVector commands;
+    s7_pointer invoke;
+    s7_int invoke_root;
 } Scheme;
 static _Thread_local ParseEditor *active;
 static s7_pointer status(s7_scheme *sc, ParseStatus r) {
@@ -211,11 +213,14 @@ static ParseStatus script_call(ParseEditor *e, const char *arg) {
         s7_pointer old = s7_current_error_port(sc), port = s7_open_output_string(sc);
         s7_int root = s7_gc_protect(sc, old);
         s7_set_current_error_port(sc, port);
-        s7_call(sc, c->proc, s7_list(sc, 1, s7_make_string(sc, arg ? arg : "")));
+        s7_pointer result = s7_call(
+            sc, s->invoke, s7_list(sc, 2, c->proc, s7_make_string(sc, arg ? arg : "")));
         const char *error = s7_get_output_string(sc, port);
-        bool failed = error && *error;
+        bool failed = result != s7_t(sc) || (error && *error);
         if (failed)
-            parse_editor_message(e, error);
+            parse_editor_message(e, s7_is_string(result) ? s7_string(result)
+                                    : error && *error   ? error
+                                                        : "Scheme command failed");
         s7_set_current_error_port(sc, old);
         s7_close_output_port(sc, port);
         s7_gc_unprotect_at(sc, root);
@@ -266,6 +271,12 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
     parse_vector_init(&s->commands, sizeof(ScriptCommand));
     e->scheme = s;
     s7_scheme *sc = s->sc;
+    /* An error raised in a hook called from execute-command must unwind
+       here, before it can bypass C command and hook state restoration. */
+    s->invoke = s7_eval_c_string(sc, "(lambda (proc arg) (catch #t "
+                                    "  (lambda () (proc arg) #t) "
+                                    "  (lambda args (format #f \"~S\" args))))");
+    s->invoke_root = s7_gc_protect(sc, s->invoke);
     s7_define_function(sc, "buffer-text", get_text, 0, 0, false, "Return current buffer contents");
     s7_define_function(sc, "insert-text!", insert, 1, 0, false, "Insert a UTF-8 string");
     s7_define_function(sc, "buffer-path", buffer_path, 0, 0, false, "Read the current file path");
@@ -350,6 +361,7 @@ void parse_scheme_destroy(ParseEditor *e) {
         parse_string_destroy(&c->doc);
     }
     parse_vector_destroy(&s->commands);
+    s7_gc_unprotect_at(s->sc, s->invoke_root);
     s7_free(s->sc);
     parse_free(s);
     e->scheme = NULL;

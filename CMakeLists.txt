@@ -224,6 +224,7 @@ if(TARGET parse-pkg AND BUILD_TESTING)
 endif()
 
 # Include source notices and usage instructions in distribution archives.
+install(FILES tools/interactive_check.py DESTINATION share/parse/tools)
 install(FILES README.md SECURITY.md CHANGELOG.md DESTINATION share/parse)
 install(DIRECTORY docs examples DESTINATION share/parse)
 foreach(dependency IN ITEMS s7 tomlc17 tree-sitter tree-sitter-c)

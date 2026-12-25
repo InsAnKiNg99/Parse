@@ -70,7 +70,7 @@ def windows_keys(pid, binary):
 
 def linux_keys(pid, binary):
     window = subprocess.check_output(
-        ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", "^Parse$"],
+        ["xdotool", "search", "--sync", "--onlyvisible", "--pid", str(pid)],
         timeout=5, text=True).splitlines()
     if len(window) != 1:
         raise RuntimeError(f"Expected one visible Parse window for {pid}, found {window}")
@@ -82,7 +82,9 @@ def linux_keys(pid, binary):
     if f"Icon={app_id}" not in desktop.read_text().splitlines() or icon.read_bytes() != source.read_bytes():
         raise RuntimeError("Desktop icon is missing or differs from the selected artwork")
     properties = subprocess.check_output(["xprop", "-id", window[0], "-f", "_NET_WM_ICON",
-                                          "32c", "WM_CLASS", "_NET_WM_ICON"], text=True, timeout=5)
+                                          "32c", "WM_CLASS", "_NET_WM_NAME", "_NET_WM_ICON"], text=True, timeout=5)
+    if '_NET_WM_NAME(UTF8_STRING) = "Parse"' not in properties:
+        raise RuntimeError(f"Unexpected UTF-8 window title: {properties[:250]}")
     if app_id not in properties or not any(size in properties for size in ("64, 64", "64 x 64")):
         raise RuntimeError(f"Unexpected X11 icon or application ID: {properties[:250]}")
     print("Verified Linux desktop file, PNG, X11 application ID and live window icon")
