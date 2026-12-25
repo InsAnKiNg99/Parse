@@ -204,5 +204,11 @@ int wmain(int argc, wchar_t **wide_args) {
     return code;
 }
 #else
-int main(int argc, char **argv) { return run_editor(argc, argv); }
+#include <locale.h>
+int main(int argc, char **argv) {
+    /* Keep XIM character conversion in the desktop locale after SDL startup.
+       Leave LC_NUMERIC unchanged for Scheme and TOML. */
+    setlocale(LC_CTYPE, "");
+    return run_editor(argc, argv);
+}
 #endif

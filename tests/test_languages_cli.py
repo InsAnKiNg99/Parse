@@ -37,4 +37,18 @@ with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
             (execute-command 'save-buffer)
         """)
         assert path.read_bytes() == source.replace("123", "4123").encode()
-    print("Language and Scheme extension checks passed")
+    session = Path(tmp) / "سفر.session"
+    run(app, path, """(select-bytes! 2 2) (execute-command 'save-session "سفر.session")""")
+    resumed = subprocess.run([app, "--session", session, "--eval",
+                              "(list (get-option 'mode) (point-byte))"],
+                             cwd=app.parent, capture_output=True, timeout=20, check=True)
+    assert resumed.stdout.strip() == b'("c" 2)', resumed.stdout
+    path.write_bytes("z  \r\na\t\r\nz  \r\n".encode())
+    run(app, path, """
+        (execute-command 'delete-duplicate-lines)
+        (execute-command 'sort-lines)
+        (add-hook! 'before-save 'delete-trailing-whitespace)
+        (execute-command 'save-buffer)
+    """)
+    assert path.read_bytes() == b"a\r\nz\r\n"
+    print("Languages, sessions, Scheme hooks and editing checks passed")

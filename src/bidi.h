@@ -17,6 +17,9 @@ typedef struct {
     float width;
     BidiRun *runs;
 } BidiLine;
+enum { BIDI_CONTEXT_LIMIT = 128 * 1024 };
+bool bidi_resolve_window(BidiLine *out, const char *text, size_t length, size_t start,
+                         size_t visible);
 /* Visual runs reference the original logical UTF-8 bytes. */
 bool bidi_resolve(BidiLine *out, const char *text, size_t length);
 void bidi_clear(BidiLine *line);

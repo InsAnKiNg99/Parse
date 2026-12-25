@@ -62,6 +62,7 @@ typedef struct {
     float wheel_zoom;
     size_t preedit_start, preedit_end;
     Uint64 typed_at;
+    unsigned compositions, commits;
     int candidate;
     float char_w, row_h;
     int scale, font_size;
@@ -281,7 +282,30 @@ static bool visible_line(Gui *g, ParseView *v, SDL_FRect r, size_t line, size_t 
         return false;
     safe_display(s);
 #ifdef PARSE_HAVE_TTF
-    const BidiLine *layout = text_layout(&g->text, s->data, s->len);
+    size_t start = parse_buffer_line_start(b, line);
+    const BidiLine *layout = NULL;
+    if (g->text.engine && s->len && end - start > s->len) {
+        /* Use full context on ordinary long lines. For very large lines take
+           a bounded region with context on either side of the viewport. */
+        size_t base = start, limit = end;
+        if (end - start > BIDI_CONTEXT_LIMIT) {
+            size_t lead = min_size(*at - start, (BIDI_CONTEXT_LIMIT - s->len) / 2);
+            base = parse_buffer_snap(b, *at - lead, true);
+            limit = base + min_size(end - base, BIDI_CONTEXT_LIMIT);
+            if (limit < end)
+                limit = parse_buffer_snap(b, limit, false);
+        }
+        ParseString paragraph = {0};
+        if (base <= *at && limit >= *at + s->len &&
+            !parse_buffer_copy(b, base, limit - base, &paragraph)) {
+            safe_display(&paragraph);
+            layout =
+                text_window(&g->text, s->data, s->len, paragraph.data, paragraph.len, *at - base);
+        }
+        parse_string_destroy(&paragraph);
+    }
+    if (!layout)
+        layout = text_layout(&g->text, s->data, s->len);
     if (layout) {
         float left = *x, right = r.x + r.w - 3;
         if (layout->rtl)
@@ -433,6 +457,9 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
                     caret(g, cx, y);
             }
             SDL_SetRenderClipRect(g->renderer, &clip);
+#ifdef PARSE_HAVE_TTF
+            text_finish_window(&g->text);
+#endif
         }
         parse_string_destroy(&s);
     }
@@ -1736,6 +1763,8 @@ static void event(Gui *g, SDL_Event *ev) {
     case SDL_EVENT_TEXT_EDITING: {
         g->typed_at = 0;
         const char *text = ev->edit.text ? ev->edit.text : "";
+        if (*text)
+            ++g->compositions;
         if (parse_string_set(&g->preedit, text, strlen(text)))
             parse_string_destroy(&g->preedit);
         g->preedit_start = text_offset(&g->preedit, 0, ev->edit.start);
@@ -1758,6 +1787,7 @@ static void event(Gui *g, SDL_Event *ev) {
         key(g, &ev->key);
         break;
     case SDL_EVENT_TEXT_INPUT:
+        ++g->commits;
         parse_string_destroy(&g->preedit);
         if (g->suppress[0] && !strcmp(g->suppress, ev->text.text)) {
             g->suppress[0] = 0;
@@ -1845,6 +1875,9 @@ static void event(Gui *g, SDL_Event *ev) {
                     }
                     g->dragging = true;
                 }
+#ifdef PARSE_HAVE_TTF
+                text_finish_window(&g->text);
+#endif
                 parse_string_destroy(&visible);
                 g->redraw = true;
                 break;
@@ -2117,6 +2150,11 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             if (g.preedit.len || parse_buffer_size(doc) != 3 ||
                 parse_editor_command(e, "undo", NULL) || parse_buffer_size(doc))
                 exit_code = 1;
+            SDL_Event urdu_event = {.text = {.type = SDL_EVENT_TEXT_INPUT, .text = "پاکستان"}};
+            event(&g, &urdu_event);
+            if (parse_buffer_size(doc) != strlen(urdu_event.text.text) ||
+                parse_editor_command(e, "undo", NULL) || parse_buffer_size(doc))
+                exit_code = 1;
             begin_prompt(&g, PROMPT_SEARCH);
             event(&g, &compose);
             draw(&g);
@@ -2288,6 +2326,10 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             if (g.redraw)
                 draw(&g);
         }
+    if (SDL_getenv("PARSE_INPUT_CHECK"))
+        printf("Parse input check driver=%s renderer=%s preedits=%u commits=%u\n",
+               SDL_GetCurrentVideoDriver(), SDL_GetRendererName(g.renderer),
+               g.compositions, g.commits);
     parse_native_destroy(&g.native);
     parse_job_destroy(&g.job);
     parse_directory_destroy(&g.directory);

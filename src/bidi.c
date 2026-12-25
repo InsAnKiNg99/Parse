@@ -39,7 +39,13 @@ typedef struct {
     bool boundary;
 } Unit;
 bool bidi_resolve(BidiLine *out, const char *text, size_t length) {
-    if (!length || length > 32768 || !text)
+    return length <= 32768 && bidi_resolve_window(out, text, length, 0, length);
+}
+/* Resolve paragraph levels before clipping. Only visible clusters need runs. */
+bool bidi_resolve_window(BidiLine *out, const char *text, size_t length, size_t start,
+                         size_t visible) {
+    if (!text || !visible || length > BIDI_CONTEXT_LIMIT || start > length ||
+        visible > length - start)
         return false;
     FriBidiChar *chars = malloc(length * sizeof *chars);
     FriBidiCharType *types = malloc(length * sizeof *types);
@@ -75,7 +81,7 @@ bool bidi_resolve(BidiLine *out, const char *text, size_t length) {
         !fribidi_reorder_line(0, types, n, 0, base, levels, NULL, map))
         goto done;
     line.rtl = FRIBIDI_IS_RTL(base) != 0;
-    logical = calloc((size_t)n, sizeof *logical);
+    logical = calloc(visible, sizeof *logical);
     if (!logical)
         goto done;
     size_t groups = 0;
@@ -85,6 +91,13 @@ bool bidi_resolve(BidiLine *out, const char *text, size_t length) {
         FriBidiStrIndex end = i + 1;
         while (end < n && !units[end].boundary)
             end++;
+        size_t next = end < n ? units[end].byte : length;
+        if (next <= start || units[i].byte >= start + visible) {
+            i = end;
+            continue;
+        }
+        if (units[i].byte < start || next > start + visible)
+            goto done;
         FriBidiChar cp = chars[i];
         int cls = utf8proc_get_property((utf8proc_int32_t)cp)->boundclass;
         bool emoji = (cls == UTF8PROC_BOUNDCLASS_REGIONAL_INDICATOR ||
@@ -97,8 +110,10 @@ bool bidi_resolve(BidiLine *out, const char *text, size_t length) {
         bool space_break = i && (levels[i] & 1) && ((cp == ' ') != (chars[i - 1] == ' '));
         if (!run || space_break || levels[i] != last_level || emoji || run->emoji || control(cp) ||
             run->hidden || (script && run->script && strcmp(script, run->script))) {
+            if (groups >= visible)
+                goto done;
             run = &logical[groups++];
-            run->start = units[i].byte;
+            run->start = units[i].byte - start;
             run->rtl = (levels[i] & 1) != 0;
             run->emoji = emoji ? cp : 0;
             run->hidden = control(cp);
@@ -106,20 +121,25 @@ bool bidi_resolve(BidiLine *out, const char *text, size_t length) {
         }
         if (script)
             run->script = script;
-        run->end = end < n ? units[end].byte : length;
+        run->end = next - start;
         for (; i < end; i++)
             units[i].group = groups - 1;
     }
     if (!groups)
         goto done;
     line.runs = calloc(groups, sizeof *line.runs);
-    line.key = malloc(length);
+    line.key = malloc(visible);
     if (!line.runs || !line.key)
         goto done;
-    memcpy(line.key, text, length);
-    line.len = length;
+    memcpy(line.key, text + start, visible);
+    line.len = visible;
     for (FriBidiStrIndex i = 0; i < n; i++) {
-        if (map[i] < 0 || map[i] >= n || units[map[i]].group >= groups)
+        if (map[i] < 0 || map[i] >= n)
+            goto done;
+        size_t byte = units[map[i]].byte;
+        if (byte < start || byte >= start + visible)
+            continue;
+        if (units[map[i]].group >= groups)
             goto done;
         BidiRun *run = &logical[units[map[i]].group];
         if (run->end) {

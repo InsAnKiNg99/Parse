@@ -32,6 +32,28 @@ int main(void) {
     CHECK(run && run->rtl && run->width > 0);
     CHECK(text_position(&t, rtl, n, 0) > text_position(&t, rtl, n, 2));
     CHECK(text_position(&t, rtl, n, n) == 0);
+    /* Lam with fatha and alef is two graphemes, three code points and six bytes. */
+    const char *lig = "لَا";
+    TextRun *lr = text_run(&t, lig, strlen(lig));
+    CHECK(lr);
+    TTF_SubString sub;
+    if (TTF_GetTextSubString(lr->text, 4, &sub) && sub.offset == 0 && sub.length == 6 &&
+        sub.rect.w > 0) {
+        float caret = text_position(&t, lig, 6, 4);
+        CHECK(SDL_fabsf(caret - (float)lr->width / 2) < 0.1f);
+    }
+    char *long_line = malloc(80001);
+    CHECK(long_line);
+    memset(long_line, ' ', 80000);
+    memcpy(long_line, "اردو", 8);
+    memcpy(long_line + 60000, "123 abc", 7);
+    long_line[80000] = 0;
+    const BidiLine *window = text_window(&t, long_line + 60000, 7, long_line, 80000, 60000);
+    CHECK(window && window->rtl && window->count >= 2);
+    CHECK(text_position(&t, "123 abc", 7, 0) > text_position(&t, "123 abc", 7, 4));
+    text_finish_window(&t);
+    CHECK(!text_layout(&t, "123 abc", 7));
+    free(long_line);
     const char *mixed = "Parse שלום";
     run = text_run(&t, mixed, strlen(mixed));
     CHECK(run && !run->rtl);

@@ -179,6 +179,31 @@ static TextRun *get_run(TextRenderer *t, const char *str, size_t len, bool rtl,
     return slot;
 }
 
+/* A shaping cluster can contain multiple graphemes of unequal byte length.
+   Allocate caret stops by grapheme count, never by UTF-8 byte length. */
+static float cluster_fraction(const char *s, size_t n, size_t offset) {
+    if (!offset)
+        return 0;
+    if (offset >= n)
+        return 1;
+    utf8proc_int32_t prev = 0, state = 0;
+    size_t count = 0, before = 0;
+    for (size_t i = 0; i < n;) {
+        utf8proc_int32_t cp;
+        utf8proc_ssize_t k =
+            utf8proc_iterate((const utf8proc_uint8_t *)s + i, (utf8proc_ssize_t)(n - i), &cp);
+        if (k <= 0)
+            return 0;
+        if (!i || utf8proc_grapheme_break_stateful(prev, cp, &state)) {
+            if (i <= offset)
+                before = count;
+            count++;
+        }
+        prev = cp;
+        i += (size_t)k;
+    }
+    return count ? (float)before / (float)count : 0;
+}
 static float run_position(TextRenderer *t, TextRun *run, const char *str, size_t len,
                           size_t offset) {
     if (!len)
@@ -189,11 +214,27 @@ static float run_position(TextRenderer *t, TextRun *run, const char *str, size_t
         if (offset >= len)
             return run->rtl ? 0 : (float)run->width;
         TTF_SubString sub;
-        if ((run->rtl || run->script) && TTF_GetTextSubString(run->text, (int)offset, &sub) &&
-            sub.length > 0 && sub.rect.w > 0 && sub.offset >= 0 && (size_t)sub.offset <= offset &&
-            offset <= (size_t)sub.offset + (size_t)sub.length) {
-            float part = ((float)offset - (float)sub.offset) / (float)sub.length;
-            return (float)sub.rect.x + (run->rtl ? 1 - part : part) * (float)sub.rect.w;
+        if (TTF_GetTextSubString(run->text, (int)offset, &sub) && sub.length > 0 &&
+            sub.rect.w > 0 && sub.offset >= 0 && (size_t)sub.offset <= offset &&
+            (size_t)sub.length <= len - (size_t)sub.offset &&
+            offset < (size_t)sub.offset + (size_t)sub.length &&
+            (run->rtl || run->script || offset > (size_t)sub.offset || sub.length > 1)) {
+            float part =
+                cluster_fraction(str + sub.offset, (size_t)sub.length, offset - (size_t)sub.offset);
+            float start = (float)sub.rect.x, end = start + (float)sub.rect.w;
+            if (sub.offset == 0) {
+                if (run->rtl)
+                    end = (float)run->width;
+                else
+                    start = 0;
+            }
+            if ((size_t)sub.offset + (size_t)sub.length == len) {
+                if (run->rtl)
+                    start = 0;
+                else
+                    end = (float)run->width;
+            }
+            return start + (run->rtl ? 1 - part : part) * (end - start);
         }
     }
     if (!offset)
@@ -294,18 +335,19 @@ static bool draw_run(TextRenderer *t, TextRun *run, SDL_Color color, float x, fl
 static TextRun *piece_run(TextRenderer *t, const char *s, const BidiRun *p) {
     return get_run(t, s + p->start, p->end - p->start, p->rtl, p->script);
 }
-const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len) {
+static const BidiLine *layout_window(TextRenderer *t, const char *s, size_t len, const char *full,
+                                     size_t total, size_t start) {
     if (!t->engine || !len || len > TEXT_BYTES)
         return NULL;
-    if (t->line.len == len && !memcmp(t->line.key, s, len))
+    if (full == s && t->line.len == len && !memcmp(t->line.key, s, len))
         return &t->line;
     size_t i = 0;
-    while (i < len && (unsigned char)s[i] < 128)
+    while (i < total && (unsigned char)full[i] < 128)
         i++;
-    if (i == len)
+    if (i == total)
         return NULL;
     BidiLine line = {0};
-    if (!bidi_resolve(&line, s, len))
+    if (!bidi_resolve_window(&line, full, total, start, len))
         return NULL;
     for (i = 0; i < line.count; i++) {
         BidiRun *p = &line.runs[i];
@@ -328,6 +370,22 @@ const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len) {
     bidi_clear(&t->line);
     t->line = line;
     return &t->line;
+}
+const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len) {
+    return layout_window(t, s, len, s, len, 0);
+}
+const BidiLine *text_window(TextRenderer *t, const char *s, size_t len, const char *full,
+                            size_t total, size_t start) {
+    if (!full || start > total || len > total - start || memcmp(full + start, s, len))
+        return NULL;
+    const BidiLine *line = layout_window(t, s, len, full, total, start);
+    t->windowed = line != NULL;
+    return line;
+}
+void text_finish_window(TextRenderer *t) {
+    if (t->windowed)
+        bidi_clear(&t->line);
+    t->windowed = false;
 }
 TextRun *text_run(TextRenderer *t, const char *s, size_t len) {
     const BidiLine *line = text_layout(t, s, len);

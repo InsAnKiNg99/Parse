@@ -34,7 +34,7 @@ def scenario(binary, root):
     path.write_bytes(b"")
     init.write_text("""(define-key! "F7" 'save-buffer) (define-key! "F8" 'quit)""")
     env = dict(os.environ, SDL_VIDEODRIVER="x11", SDL_IM_MODULE="ibus",
-               PARSE_SMOKE_SCREENSHOT=str(frame))
+               PARSE_INPUT_CHECK="1", PARSE_SMOKE_SCREENSHOT=str(frame))
     with subprocess.Popen([binary, "--software", "--init", init, path], env=env, cwd=root) as p:
         try:
             wait_for(p, lambda: frame.exists() and frame.stat().st_size > 10000)
@@ -45,13 +45,18 @@ def scenario(binary, root):
             subprocess.run(["ibus", "engine", engine], timeout=15)
             time.sleep(0.5)
             assert run("ibus", "engine") == engine
-            run("xdotool", "key", "--delay", "110", *"pakstan")
+            run("xdotool", "key", "--delay", "125", *"slam")
             time.sleep(0.5)
             press(7)
             time.sleep(0.5)
-            assert path.read_bytes() == "پاکستان".encode(), path.read_bytes()
+            assert path.read_bytes() == "سلام".encode(), path.read_bytes()
+            run("xdotool", "key", "--delay", "125", *"pakstan")
+            time.sleep(0.5)
+            press(7)
+            time.sleep(0.5)
             press(8)
             assert p.wait(timeout=8) == 0
+            assert path.read_bytes() == "سلامپاکستان".encode(), path.read_bytes()
             print("Urdu IBus m17n input and UTF-8 save passed")
         finally:
             if p.poll() is None:

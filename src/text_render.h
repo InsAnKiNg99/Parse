@@ -25,7 +25,7 @@ typedef struct {
 typedef struct {
     BidiLine line;
     SDL_Renderer *renderer;
-    bool software;
+    bool software, windowed;
     size_t bitmap_bytes;
     Emoji emoji[EMOJI_SLOTS];
     size_t next_emoji;
@@ -50,5 +50,8 @@ float text_width(TextRenderer *t, const char *str, size_t len);
 float text_position(TextRenderer *t, const char *str, size_t len, size_t offset);
 /* A borrowed layout valid until a different non-ASCII line is requested. */
 const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len);
+const BidiLine *text_window(TextRenderer *t, const char *s, size_t len, const char *full,
+                            size_t total, size_t start);
+void text_finish_window(TextRenderer *t);
 float text_piece_position(TextRenderer *t, const char *s, const BidiRun *piece, size_t offset);
 #endif
