@@ -6,6 +6,8 @@
 
 <p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
 
+<p align="center"><a href="https://github.com/InsAnKiNg99/Parse/actions/workflows/ci.yml"><img src="https://github.com/InsAnKiNg99/Parse/actions/workflows/ci.yml/badge.svg?branch=main" alt="C17 build and tests"></a> <a href="https://github.com/InsAnKiNg99/Parse/blob/main/LICENSE"><img src="https://img.shields.io/github/license/InsAnKiNg99/Parse" alt="MIT license"></a></p>
+
 **Parse is a programmable, keyboard-driven text editor for developers who want the speed of a native editor and the flexibility to shape their own workflow.** Built in C17 for Windows and Linux, it combines Emacs-inspired editing, an embedded s7 Scheme runtime, structural code navigation and a lightweight native interface. Use it as an editor out of the box, or extend it with your own commands, keybindings and scripts.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
