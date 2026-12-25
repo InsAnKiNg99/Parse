@@ -54,6 +54,18 @@ int main(void) {
     text_finish_window(&t);
     CHECK(!text_layout(&t, "123 abc", 7));
     free(long_line);
+    /* A shared prefix pointer must not reuse a previously neutral layout
+       when the first strong character is beyond the visible slice. */
+    const char *prefix = "… אב";
+    const BidiLine *neutral = text_layout(&t, prefix, 3);
+    CHECK(neutral && !neutral->rtl);
+    window = text_window(&t, prefix, 3, prefix, strlen(prefix), 0);
+    CHECK(window && window->rtl);
+    text_finish_window(&t);
+    BidiLine rejected = {0};
+    CHECK(!bidi_resolve_window(&rejected, lig, 6, 2, 4));
+    CHECK(!bidi_resolve_window(&rejected, lig, 6, 0, 2));
+    CHECK(!bidi_resolve_window(&rejected, lig, 6, SIZE_MAX, 2));
     const char *mixed = "Parse שלום";
     run = text_run(&t, mixed, strlen(mixed));
     CHECK(run && !run->rtl);

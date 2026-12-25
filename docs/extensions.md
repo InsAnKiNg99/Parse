@@ -11,11 +11,15 @@
 
 The interpreter and registered callbacks live on the main thread; always treat configuration and scripts as trusted code. There is no permission sandbox. Script evaluation can block the UI.
 
-## Selection and syntax APIs in 0.3.0 Preview 1
+## Selection and syntax APIs in 0.3.0 Preview 2
 
 | Scheme call | Result or effect |
 |---|---|
 | `(buffer-path)` | Current path as a string, empty for an unnamed buffer |
+| `(buffer-size)` | Byte length of the active document |
+| `(line-number)` | One-based line at the cursor |
+| `(buffer-modified?)` | True when the buffer has unsaved changes |
+| `(replace-bytes! start end text)` | Replace a forward half-open range at grapheme boundaries in one undo step |
 | `(point-byte)` | Zero-based UTF-8 byte offset of the cursor |
 | `(selection-text)` | Selected string in document order or `#f` |
 | `(select-bytes! mark point)` | Set both ends of the selection. Equal values move the caret and clear the selection. |
@@ -51,13 +55,26 @@ This experimental interface targets libtcc 0.9.27's two-argument relocation API.
 (get-option 'font-size)
 ```
 
-A successful `save-buffer` invokes the selected command synchronously with the saved path. The path may be relative. Failed writes skip the callback. There is one callback per editor. Calling `after-save!` again replaces the selection, and `(after-save! #f)` clears it. Register the command first. Use a Scheme function that calls several procedures if you want multiple actions.
+A successful `save-buffer` invokes the selected command synchronously with the saved path. The path may be relative. Failed writes skip the callback. There is one callback per editor. Calling `after-save!` again replaces the selection, and `(after-save! #f)` clears it. Register the command first. This legacy callback runs before the ordered after-save hooks.
 
 Recursive saves from a callback are rejected. If a callback fails, the file has already been saved and Parse displays a separate warning. Any buffer edits made by the callback are new unsaved edits. Hooks are for trusted code and run on the editor thread.
 
+## File hooks
+
+Register a command before adding it to `after-open`, `before-save` or `after-save`. Each command receives the file path. Entries run in registration order and repeat registration is harmless. A failing command stops the chain. Failure before saving blocks the write and preserves any edits in memory. The other hooks run after opening or writing has completed. Restoring a session does not fire open hooks. Avoid changing buffers inside hooks. Nested opens, saves and hook list changes are blocked.
+
+```scheme
+(register-command! 'trim-file "Trim whitespace before a save"
+  (lambda (path)
+    (if (not (selection-text))
+        (execute-command 'delete-trailing-whitespace))))
+(add-hook! 'before-save 'trim-file)
+;; To disable it later, evaluate (remove-hook! 'before-save 'trim-file)
+```
+
 ## Language modes
 
-The status line shows the active buffer mode. Parse recognizes C (.c and .h), Scheme (.scm and .s7), Python (.py and .pyw), JavaScript (.js, .jsx, .cjs and .mjs), JSON (.json and .jsonc), shell (.sh), Markdown (.md) and TOML (.toml). Other files start in text mode. Generated buffers use special mode. Detection uses lowercase filename extensions. All panes showing one buffer share its mode.
+The status line shows the active buffer mode. Parse recognizes C (.c and .h), Scheme (.scm and .s7), Python (.py and .pyw), JavaScript (.js, .jsx, .cjs and .mjs), JSON (.json and .jsonc), Go (.go), Rust (.rs), shell (.sh), Markdown (.md) and TOML (.toml). Other files start in text mode. Generated buffers use special mode. Detection uses lowercase filename extensions. All panes showing one buffer share its mode.
 
 Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A custom mode name can contain up to 64 lowercase ASCII letters, digits and hyphens. Changing mode leaves document contents and the modified flag alone.
 
@@ -67,7 +84,7 @@ Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A 
 (get-option 'mode)
 ```
 
-The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C, Python, JavaScript and JSON use Tree-sitter for syntax and selection. JavaScript and JSON modes do not execute external programs. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.
+The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C, Python, JavaScript, JSON, Go, Rust and TOML use Tree-sitter for syntax and selection. JavaScript and JSON modes do not execute external programs. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.
 
 ## Document markers in C
 

@@ -10,7 +10,9 @@ Original Parse source is licensed MIT. This repository includes vendored upstrea
 | tree-sitter-c | v0.23.4 | vendor/tree-sitter-c/LICENSE |
 | tomlc17 | 93f6a3eedeaeba594cd6b8831222e1e036823142 | vendor/tomlc17/LICENSE |
 
-CMake fetches the MIT-licensed tree-sitter-python v0.23.6, tree-sitter-javascript v0.23.1 and tree-sitter-json v0.24.8 generated parsers. The source URLs and SHA-256 hashes are in `cmake/grammars.cmake`. Installed copies of their licenses are under `share/parse/vendor/tree-sitter-*/LICENSE`.
+CMake fetches the MIT-licensed tree-sitter-python v0.23.6, tree-sitter-javascript v0.23.1, tree-sitter-json v0.24.8, tree-sitter-go v0.23.4, tree-sitter-rust v0.23.2 and tree-sitter-toml v0.7.0 generated parsers. The source URLs and SHA-256 hashes are in `cmake/grammars.cmake`. Installed copies of their licenses are under `share/parse/vendor/tree-sitter-*/LICENSE`.
+
+The optional direct X11 input path dynamically links system libibus (LGPL-2.1-or-later), GLib and Xlib on Linux. The Linux archive relies on distribution packages for these libraries.
 
 The SDL3_ttf renderer links FriBidi (LGPL-2.1-or-later) dynamically. Linux uses the distribution library. Windows bundles the replaceable MSYS2 FriBidi DLL, its package notices and corresponding source in the separate runtime source ZIP.
 

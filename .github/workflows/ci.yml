@@ -230,7 +230,7 @@ jobs:
 
           **Windows x86-64** — Download **parse-windows-x86_64-portable.zip**, extract the entire folder to a writable location and open **Parse.cmd**. All required non-system DLLs are included. Settings are saved in bin/parse.toml with Alt+X followed by save-settings. For software rendering run Parse.cmd --software.
 
-          **Linux x86-64** — Extract **parse-linux-x86_64.tar.gz** in a new directory and run ./bin/parse --portable. The Debian 13 build uses system SDL3, SDL3_ttf, FriBidi (`libfribidi0`), PCRE2 (`libpcre2-8-0`), libarchive, libsodium and libcurl. See the README for dependencies.
+          **Linux x86-64** — Extract **parse-linux-x86_64.tar.gz** in a new directory and run ./bin/parse --portable. The Debian 13 build uses system SDL3, SDL3_ttf, FriBidi (`libfribidi0`), PCRE2 (`libpcre2-8-0`), X11, IBus (`libibus-1.0-5`), libarchive, libsodium and libcurl. With IBus running on X11, use `PARSE_IBUS=1 XMODIFIERS=@im=none SDL_VIDEODRIVER=x11 ./bin/parse` for direct UTF-8 input. The legacy XIM bridge dropped two Urdu letters in testing.
 
           **Getting started** — Use Alt+X to find commands, Ctrl+O to open a file and Ctrl+Shift+S for Save As. Use Ctrl+X then Ctrl+S to save with Emacs keys, or Ctrl+S with desktop keys. The runtime source ZIP is a companion for developers. SHA256SUMS covers all three downloads.
 

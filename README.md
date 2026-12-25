@@ -6,7 +6,7 @@
 
 <p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
 
-**Parse 0.3.0 Preview 1 is an incomplete development build.** This branch includes experimental changes built on the [original v0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0). Extract the preview into a separate folder and back up important files.
+**Parse 0.3.0 Preview 2 is an incomplete development build.** This branch includes experimental changes built on the [original v0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0). Extract the preview into a separate folder and back up important files.
 
 Parse supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
 
@@ -16,11 +16,11 @@ Parse supports Windows x86-64 and Linux x86-64. Parse is an independent project 
 
 - UTF-8 gap buffer, incremental line-offset index, grapheme-aware movement, selection, undo/redo, UTF-8 file I/O with BOM and CRLF handling.
 - Literal and PCRE2 regex search, Unicode case matching, capture-based replacement, match counts and search history.
-- Multiple buffers and split panes sharing document text.
+- Multiple buffers, split panes and [saved sessions](#sessions-and-line-editing).
 - SDL3 accelerated and software rendering with a reusable glyph atlas, cached text layouts and system font fallback through SDL3_ttf.
 - Emacs-inspired prefix key sequences, command palette, help prompts, and runtime settings.
-- Embedded s7 Scheme with evaluation, buffer access, registered commands, keybindings, option inspection and after-save callbacks.
-- Tree-sitter highlighting, syntax inspection and structural selection for C, Python, JavaScript and JSON.
+- Embedded s7 Scheme with evaluation, buffer access, registered commands, keybindings, option inspection and ordered file hooks.
+- Tree-sitter highlighting, syntax inspection and structural selection for C, Python, JavaScript, JSON, Go, Rust and TOML.
 - Mixed-direction text with FriBidi, grapheme-aware selections and contextual shaping.
 - Scheme extensions can inspect syntax and edit selected ranges. Try [wrap-selection.scm](examples/wrap-selection.scm).
 - Asynchronous external processes with bounded captured output and cancellation.
@@ -31,11 +31,11 @@ Parse supports Windows x86-64 and Linux x86-64. Parse is an independent project 
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.1)
+## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.2)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
-- **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0` and `libfribidi0`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
-- Verify your archive against the release's `SHA256SUMS` using PowerShell `Get-FileHash` or Linux `sha256sum`. These binaries are unsigned. The separate Windows runtime source archive is for developers.
+- **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0`, `libfribidi0`, `libx11-6` and `libibus-1.0-5`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
+- Check the [detached Ed25519 signatures](docs/verification.md) before extracting the archives. Windows binaries have no Authenticode publisher certificate. The separate Windows runtime source archive is for developers.
 
 Press Alt+X and enter `customize`. Use `save-settings` to persist preferences in `bin/parse.toml`. External compilers and script interpreters are separate.
 
@@ -63,15 +63,15 @@ Open [GitHub Actions](https://github.com/InsAnKiNg99/Parse/actions), select a su
 
 Requires a C17 compiler, CMake 3.20+, Ninja, PCRE2 10.42+ (8-bit library with Unicode support) and SDL3 3.2+ for the GUI. International text rendering uses SDL3_ttf 3.2+ and FriBidi 1.0+. s7, utf8proc, Tree-sitter's C runtime and C grammar, and tomlc17 are vendored with their own licenses.
 
-When Tree-sitter is enabled, the first configure downloads Python, JavaScript and JSON grammar sources pinned by version and SHA-256 in [grammars.cmake](cmake/grammars.cmake). The resulting application parses offline. To build offline, point `FETCHCONTENT_SOURCE_DIR_GRAMMAR_PYTHON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JAVASCRIPT` and `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JSON` at the corresponding unpacked sources. `-DPARSE_TREE_SITTER=OFF` disables syntax support for a minimal build.
+When Tree-sitter is enabled, the first configure downloads Python, JavaScript, JSON, Go, Rust and TOML grammar sources pinned by version and SHA-256 in [grammars.cmake](cmake/grammars.cmake). The resulting application parses offline. To build offline, point `FETCHCONTENT_SOURCE_DIR_GRAMMAR_PYTHON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JAVASCRIPT`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JSON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_GO`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_RUST` and `FETCHCONTENT_SOURCE_DIR_GRAMMAR_TOML` at the corresponding unpacked sources. `-DPARSE_TREE_SITTER=OFF` disables syntax support for a minimal build.
 
 ### Linux (Debian 13 or a distribution providing SDL3)
 
 Install your distribution's C compiler, CMake, Ninja and SDL3/SDL3_ttf development packages. For example on Debian 13:
 
 ```sh
-sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev libfribidi-dev fonts-noto-core libpcre2-dev libsodium-dev libarchive-dev libcurl4-openssl-dev python3 openssl
-cmake --preset debug
+sudo apt install build-essential cmake ninja-build libsdl3-dev libsdl3-ttf-dev libfribidi-dev pkg-config libx11-dev libibus-1.0-dev fonts-noto-core libpcre2-dev libsodium-dev libarchive-dev libcurl4-openssl-dev python3 openssl
+cmake --preset debug -DPARSE_IBUS=ON
 cmake --build --preset debug
 ctest --preset debug
 ./build/debug/parse
@@ -125,7 +125,9 @@ The editor previews input method composition at the caret in documents and promp
 
 ### International text and rendering
 
-FriBidi resolves the visible line into visual runs. Parse shapes each run in logical order, keeping Urdu, Arabic, Hebrew, Latin text, emoji and digits together on a single line. Mouse hit testing, syntax colors and selections use these same runs. Arrow keys follow logical text order. Stored bytes stay in their original order. Direction at a clipped line edge, positions inside ligatures and complex-script font fallback can still be approximate. Install `fonts-noto-core` on Debian for additional coverage, including Urdu punctuation.
+FriBidi resolves direction before clipping lines up to 128 KiB. Longer lines use a bounded window around the viewport. Parse shapes each run in logical order, keeping Urdu, Arabic, Hebrew, Latin text, emoji and digits together on a single line. Mouse hit testing, syntax colors and selections use these same runs. Arrow keys follow logical text order. Stored bytes stay in their original order. Within a ligature, Parse spaces caret stops by grapheme count. Exact font-specific stops, shaping at clipped edges and complex-script fallback can still vary. See the [desktop test](docs/verification.md#interactive-desktop-check). Install `fonts-noto-core` on Debian for additional coverage, including Urdu punctuation.
+
+On Linux X11, some XIM bridges lose individual characters such as Urdu `پ` and `ک`. The Debian preview includes an optional direct IBus input path. With IBus running, launch `PARSE_IBUS=1 XMODIFIERS=@im=none SDL_VIDEODRIVER=x11 ./bin/parse` to use it. Other platforms use the native SDL input path. To build without direct IBus support, omit `-DPARSE_IBUS=ON`.
 
 For missing characters, set `PARSE_FALLBACK_FONT` to an absolute font file path before startup. Parse tries that font before system alternatives. On Debian, optional packages `fonts-noto-cjk`, `fonts-noto-core` and `fonts-noto-color-emoji` extend coverage. Windows uses installed Segoe fonts and Microsoft YaHei when available. Emoji coverage and joined sequences depend on the installed font.
 
@@ -171,6 +173,14 @@ A save checks whether the on-disk contents changed since the last load or save. 
 
 The check detects ordinary external changes. It cannot exclude a writer racing the final replacement. Keep backups of important files. Settings have a separate save command that replaces the specified TOML file.
 
+## Sessions and line editing
+
+Save your files, then use `M-x save-session` and enter a path such as `work.session`. Start Parse later with `parse --session work.session` or use `M-x restore-session`. Parse records absolute paths, modes, pane splits, active pane, cursor and selection positions and scroll offsets. Existing buffers stay open. An already open file keeps its current mode. A failed restore leaves the pane layout intact.
+
+Session files contain private paths. Only open sessions you trust. Both operations require clean buffers. Sessions hold up to 256 file references in 1 MiB. They omit file contents, undo history, unnamed and generated buffers. Panes showing those buffers reopen on the first saved file.
+
+Select part of a document to process every touched line, or clear the selection for the whole file. Try `M-x sort-lines` (UTF-8 byte order), `reverse-lines`, `delete-duplicate-lines` (keep the first occurrence) or `delete-trailing-whitespace` (spaces and tabs). Each change is one undo step. Operations are limited to 262,144 lines and 8 MiB of input.
+
 ## Scripting and customization
 
 Use `M-x mode` to inspect the active buffer, `M-x mode c` to override it, and `M-x mode auto` to restore filename detection. See [language modes and local keymaps](docs/extensions.md#language-modes).
@@ -195,7 +205,7 @@ Install TinyCC separately (its license is LGPL). `PARSE_TCC` can point to your c
 - `M-x run-command gcc -Wall example.c -o example`: launch explicit argv, no shell expansion.
 - `M-x cancel-process` terminates the current subprocess.
 - `M-x next-error` (M-g n) and `M-x previous-error` (M-g p) jump to source locations in the latest process output. Navigation wraps, skips unavailable files and keeps open buffers intact. The parser accepts plain GCC, Clang and MSVC locations and treats reported columns as one-based grapheme positions. Tabs or byte-based compiler columns can cause offsets. Relative paths resolve from the editor's working directory.
-- `M-x syntax-node-at` shows the node at point. Run `M-x select-syntax-node` and repeat `M-x expand-syntax-selection` to select successively larger expressions. Use these commands in C, Python, JavaScript or JSON mode.
+- `M-x syntax-node-at` shows the node at point. Run `M-x select-syntax-node` and repeat `M-x expand-syntax-selection` to select successively larger expressions. Use these commands in C, Python, JavaScript, JSON, Go, Rust or TOML mode.
 - `M-x compile-trusted-extension yes`: requires an explicitly supplied compatible shared libtcc. Native code executes unrestricted in the editor process; see docs/extensions.md.
 
 To test the trusted libtcc extension SDK, build TinyCC 0.9.27 with a shared libtcc, then configure CMake with `-DPARSE_TEST_LIBTCC=/path/libtcc.so -DPARSE_TEST_TCC_ROOT=/path/lib/tcc`.

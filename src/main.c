@@ -46,6 +46,9 @@ static int run_editor(int argc, char **argv) {
 #endif
 #ifdef PARSE_HAVE_GUI
             puts("SDL3 GUI: enabled");
+#ifdef PARSE_HAVE_IBUS
+            puts("X11 IBus: available with PARSE_IBUS=1 XMODIFIERS=@im=none");
+#endif
 #ifdef PARSE_HAVE_TTF
             puts("Text layout: SDL3_ttf and FriBidi");
 #endif

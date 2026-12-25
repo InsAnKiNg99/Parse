@@ -339,7 +339,7 @@ static const BidiLine *layout_window(TextRenderer *t, const char *s, size_t len,
                                      size_t total, size_t start) {
     if (!t->engine || !len || len > TEXT_BYTES)
         return NULL;
-    if (full == s && t->line.len == len && !memcmp(t->line.key, s, len))
+    if (total == len && full == s && t->line.len == len && !memcmp(t->line.key, s, len))
         return &t->line;
     size_t i = 0;
     while (i < total && (unsigned char)full[i] < 128)

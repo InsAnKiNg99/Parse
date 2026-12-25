@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0-preview.2 (incomplete)
+
+- Preserve mixed-direction context on horizontally scrolled lines up to 128 KiB. Subdivide shaped clusters by grapheme count for caret placement.
+- Add Go, Rust and TOML grammars, syntax queries, automatic modes and structural selections.
+- Store named sessions with file positions, selections, scroll offsets and pane layouts. Restore saved layouts from the command palette or `--session`.
+- Add undoable sorting, reversal, duplicate removal and trailing whitespace cleanup.
+- Add ordered file hooks, range replacement and buffer inspection in Scheme. Recover from failed nested callbacks.
+- Add opt-in direct IBus input on X11, desktop diagnostics and tests for multilingual saves.
+- Sign all three distribution archives and the SHA-256 manifest with a release-specific Ed25519 key.
+
 ## 0.3.0-preview.1 (incomplete)
 
 This experimental build follows the original v0.3.0 release. The original tag and downloads remain available.
