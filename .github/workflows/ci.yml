@@ -165,13 +165,13 @@ jobs:
       artifact-metadata: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: parse-linux-x86_64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: parse-windows-portable
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: parse-windows-runtime-sources
       - name: Sign the tested archives and verify detached signatures
