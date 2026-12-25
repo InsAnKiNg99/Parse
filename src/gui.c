@@ -6,6 +6,9 @@
 #include "parse/platform.h"
 #include "parse/services.h"
 #include "parse_icon.h"
+#ifdef PARSE_HAVE_IBUS
+#include "ibus_x11.h"
+#endif
 #ifdef PARSE_HAVE_SYNTAX
 #include "parse/syntax.h"
 #endif
@@ -38,6 +41,9 @@ typedef struct {
     ParseEditor *e;
     SDL_Window *window;
     SDL_Renderer *renderer;
+#ifdef PARSE_HAVE_IBUS
+    ParseIBus *im;
+#endif
     Prompt prompt;
     int history_index;
     ParseString draft;
@@ -234,6 +240,9 @@ static void caret(Gui *g, float x, float y) {
         area.x = (int)(x * scale);
     }
     SDL_SetTextInputArea(g->window, &area, 0);
+#ifdef PARSE_HAVE_IBUS
+    parse_ibus_caret(g->im, area);
+#endif
     fill(g, (SDL_FRect){x, y + 1, 1.5f, g->row_h - 2}, 4);
 }
 /* Avoid clipping a combining sequence or emoji at the viewport edge. */
@@ -1738,6 +1747,14 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
     g->redraw = true;
 }
 static void event(Gui *g, SDL_Event *ev) {
+#ifdef PARSE_HAVE_IBUS
+    SDL_Event *input = parse_ibus_take(g->im, ev);
+    if (input) {
+        event(g, input);
+        SDL_free(input);
+        return;
+    }
+#endif
     switch (ev->type) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
     case SDL_EVENT_QUIT:
@@ -2032,6 +2049,7 @@ finish:
     return ok;
 }
 int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
+    SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     SDL_SetAppMetadata("Parse", PARSE_VERSION, "io.github.InsAnKiNg99.Parse");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
@@ -2072,6 +2090,14 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
 #endif
     parse_native_init(&g.native, e);
     SDL_StartTextInput(g.window);
+#ifdef PARSE_HAVE_IBUS
+    const char *direct = SDL_getenv("PARSE_IBUS");
+    if (!smoke && direct && !strcmp(direct, "1")) {
+        g.im = parse_ibus_open(g.window);
+        if (!g.im)
+            fprintf(stderr, "Direct IBus unavailable, using SDL input\n");
+    }
+#endif
     if (!smoke && !e->message.len)
         parse_editor_message(
             e, e->desktop ? "Desktop keys    F1 shortcuts    Alt+X commands    F12 Emacs keys"
@@ -2290,6 +2316,9 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     } else
         while (!e->quit_requested) {
             SDL_Event ev;
+#ifdef PARSE_HAVE_IBUS
+            parse_ibus_pump(g.im);
+#endif
             if (SDL_WaitEventTimeout(&ev, 100)) {
                 event(&g, &ev);
                 while (SDL_PollEvent(&ev))
@@ -2335,6 +2364,9 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     parse_directory_destroy(&g.directory);
 #ifdef PARSE_HAVE_SYNTAX
     parse_syntax_destroy(g.syntax);
+#endif
+#ifdef PARSE_HAVE_IBUS
+    parse_ibus_close(g.im);
 #endif
     SDL_StopTextInput(g.window);
     parse_string_destroy(&g.input);

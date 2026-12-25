@@ -1,5 +1,6 @@
 """Automated X11 input method test. Only run under a private dbus-run-session and Xvfb."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -14,8 +15,8 @@ def run(*args):
 
 
 def scenario(binary, root):
-    # SDL's X11 backend uses XOpenIM. Wait for the IBus XIM bridge to own its
-    # selection before launching Parse, otherwise Xlib falls back to plain keys.
+    # Start the desktop bridge, then opt out of XIM in the editor process.
+    # This ensures a real bus is available without two input contexts competing.
     os.environ.update(LC_ALL="C.UTF-8", XMODIFIERS="@im=ibus")
     subprocess.run(["ibus-daemon", "--daemonize", "--xim", "--panel", "disable",
                     "--config", "disable", "--emoji-extension", "disable",
@@ -33,9 +34,11 @@ def scenario(binary, root):
     init = root / "keys.scm"
     path.write_bytes(b"")
     init.write_text("""(define-key! "F7" 'save-buffer) (define-key! "F8" 'quit)""")
-    env = dict(os.environ, SDL_VIDEODRIVER="x11", SDL_IM_MODULE="ibus",
+    env = dict(os.environ, SDL_VIDEODRIVER="x11", SDL_IM_MODULE="ibus", PARSE_IBUS="1",
+               XMODIFIERS="@im=none",
                PARSE_INPUT_CHECK="1", PARSE_SMOKE_SCREENSHOT=str(frame))
-    with subprocess.Popen([binary, "--software", "--init", init, path], env=env, cwd=root) as p:
+    with subprocess.Popen([binary, "--software", "--init", init, path], env=env, cwd=root,
+                          stdout=subprocess.PIPE, text=True) as p:
         try:
             wait_for(p, lambda: frame.exists() and frame.stat().st_size > 10000)
             press = linux_keys(p.pid, binary)
@@ -54,10 +57,24 @@ def scenario(binary, root):
             time.sleep(0.5)
             press(7)
             time.sleep(0.5)
-            press(8)
-            assert p.wait(timeout=8) == 0
-            assert path.read_bytes() == "سلامپاکستان".encode(), path.read_bytes()
+            urdu = "سلامپاکستان"
+            assert path.read_bytes() == urdu.encode(), path.read_bytes()
             print("Urdu IBus m17n input and UTF-8 save passed")
+            engine = "m17n:vi:telex"
+            subprocess.run(["ibus", "engine", engine], timeout=15)
+            time.sleep(0.5)
+            assert run("ibus", "engine") == engine
+            run("xdotool", "key", "--delay", "150", "a", "s", "space")
+            time.sleep(0.5)
+            press(7)
+            time.sleep(0.5)
+            press(8)
+            output, _ = p.communicate(timeout=8)
+            print(output)
+            assert p.returncode == 0
+            assert path.read_bytes() == (urdu + "á ").encode(), path.read_bytes()
+            assert re.search(r"preedits=[1-9]\d* commits=[1-9]\d*", output), output
+            print("Vietnamese Telex IBus m17n composition and commit passed")
         finally:
             if p.poll() is None:
                 p.kill()
