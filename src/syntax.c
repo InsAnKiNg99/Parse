@@ -4,6 +4,9 @@
 extern const TSLanguage *tree_sitter_c(void);
 extern const TSLanguage *tree_sitter_python(void);
 extern const TSLanguage *tree_sitter_javascript(void);
+extern const TSLanguage *tree_sitter_go(void);
+extern const TSLanguage *tree_sitter_rust(void);
+extern const TSLanguage *tree_sitter_toml(void);
 extern const TSLanguage *tree_sitter_json(void);
 
 typedef struct {
@@ -27,6 +30,23 @@ static const Grammar grammars[] = {
      "[(true) (false) (null) \"var\" \"let\" \"const\" \"function\" \"return\" \"if\" "
      "\"else\" \"for\" \"while\" \"switch\" \"case\" \"new\" \"class\" \"import\" "
      "\"export\" \"async\" \"await\" \"throw\" \"try\" \"catch\" \"break\" \"continue\"] @keyword"},
+    {"go", tree_sitter_go,
+     "(comment) @comment [(interpreted_string_literal) (raw_string_literal) (rune_literal)] "
+     "@string "
+     "[(int_literal) (float_literal)] @number [\"package\" \"import\" \"func\" \"var\" \"type\" "
+     "\"struct\" \"return\" \"if\" \"else\" \"for\" \"range\" \"go\" \"defer\" \"const\"] "
+     "@keyword"},
+    {"rust", tree_sitter_rust,
+     "[(line_comment) (block_comment)] @comment [(char_literal) (string_literal) "
+     "(raw_string_literal)] @string "
+     "[(integer_literal) (float_literal)] @number [(boolean_literal) \"fn\" \"let\" "
+     "(mutable_specifier) "
+     "\"pub\" "
+     "\"struct\" \"impl\" \"if\" \"else\" \"match\" \"return\" \"for\" \"use\" \"enum\" \"trait\"] "
+     "@keyword"},
+    {"toml", tree_sitter_toml,
+     "(comment) @comment [(string) (quoted_key)] @string [(integer) (float)] @number "
+     "[(boolean) (bare_key)] @keyword"},
     {"json", tree_sitter_json,
      "(comment) @comment (string) @string (number) @number [(true) (false) (null)] @keyword"}};
 

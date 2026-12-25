@@ -37,7 +37,7 @@ static int run_editor(int argc, char **argv) {
         } else if (!strcmp(a, "--diagnostics")) {
             printf("Parse " PARSE_VERSION "\nC17 core: enabled\nUnicode: utf8proc\n");
 #ifdef PARSE_HAVE_SYNTAX
-            puts("Tree-sitter: c, python, javascript, json");
+            puts("Tree-sitter: c, python, javascript, json, go, rust, toml");
 #endif
 #ifdef PARSE_HAVE_SCHEME
             puts("s7 Scheme: enabled");

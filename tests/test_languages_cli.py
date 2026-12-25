@@ -19,6 +19,9 @@ with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
         ("js", "javascript", "const value = 123;\n", "number"),
         ("mjs", "javascript", "export const value = 123;\n", "number"),
         ("json", "json", '{"value":123}', "number"),
+        ("go", "go", "package main\nvar n = 123\n", "int_literal"),
+        ("rs", "rust", "fn demo() { let n = 123; }\n", "integer_literal"),
+        ("toml", "toml", "[app]\nx = 123 # عدد\n", "integer"),
         ("c", "c", "int value = 123;\n", "number_literal"),
     ]:
         path = Path(tmp) / ("دنیا." + ext)

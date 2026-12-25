@@ -1387,7 +1387,9 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         !strcmp(cmd, "expand-syntax-selection")) {
         ParseView *v = parse_editor_view(g->e);
         if (!parse_syntax_supported(parse_buffer_mode(v->buffer))) {
-            parse_editor_message(g->e, "Choose C, Python, JavaScript or JSON with M-x mode.");
+            parse_editor_message(
+                g->e,
+                "M-x mode supports syntax in c, python, javascript, json, go, rust and toml.");
             return;
         }
         if (!g->syntax)

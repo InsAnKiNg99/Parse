@@ -1,0 +1,56 @@
+"""Automated X11 input method test. Only run under a private dbus-run-session and Xvfb."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+from test_desktop import linux_keys, wait_for
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=15).strip()
+
+
+def scenario(binary, root):
+    run("ibus-daemon", "--daemonize", "--panel", "disable", "--config", "disable",
+        "--emoji-extension", "disable", "--cache", "none")
+    for _ in range(50):
+        time.sleep(0.1)
+        address = run("ibus", "address")
+        if address and address != "(null)":
+            break
+    engine = "m17n:ur:phonetic"
+    assert engine in run("ibus", "list-engine")
+    frame = root / "ready.bmp"
+    path = root / "urdu.txt"
+    init = root / "keys.scm"
+    path.write_bytes(b"")
+    init.write_text("""(define-key! "F7" 'save-buffer) (define-key! "F8" 'quit)""")
+    env = dict(os.environ, SDL_VIDEODRIVER="x11", SDL_IM_MODULE="ibus", IBUS_ADDRESS=address,
+               PARSE_SMOKE_SCREENSHOT=str(frame))
+    with subprocess.Popen([binary, "--software", "--init", init, path], env=env, cwd=root) as p:
+        try:
+            wait_for(p, lambda: frame.exists() and frame.stat().st_size > 10000)
+            press = linux_keys(p.pid, binary)
+            time.sleep(0.4)
+            run("ibus", "engine", engine)
+            time.sleep(0.5)
+            assert run("ibus", "engine") == engine
+            run("xdotool", "key", "--delay", "110", *"pakstan")
+            time.sleep(0.5)
+            press(7)
+            time.sleep(0.5)
+            assert path.read_bytes() == "پاکستان".encode(), path.read_bytes()
+            press(8)
+            assert p.wait(timeout=8) == 0
+            print("Urdu IBus m17n input and UTF-8 save passed")
+        finally:
+            if p.poll() is None:
+                p.kill()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        scenario(Path(sys.argv[1]).resolve(), Path(temp))

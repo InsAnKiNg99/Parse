@@ -4,9 +4,13 @@ if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
 function(parse_grammar language version digest)
+  set(org tree-sitter)
+  if(language STREQUAL "toml")
+    set(org tree-sitter-grammars)
+  endif()
   set(name grammar_${language})
   FetchContent_Declare(${name}
-    URL "https://codeload.github.com/tree-sitter/tree-sitter-${language}/tar.gz/refs/tags/v${version}"
+    URL "https://codeload.github.com/${org}/tree-sitter-${language}/tar.gz/refs/tags/v${version}"
     URL_HASH "SHA256=${digest}"
     TLS_VERIFY ON
     SOURCE_SUBDIR no-upstream-build)
@@ -27,3 +31,6 @@ endfunction()
 parse_grammar(python 0.23.6 630a0f45eccd9b69a66a07bf47d1568e96a9c855a2f30e0921c8af7121e8af96)
 parse_grammar(javascript 0.23.1 fc5b8f5a491a6db33ca4854b044b89363ff7615f4291977467f52c1b92a0c032)
 parse_grammar(json 0.24.8 acf6e8362457e819ed8b613f2ad9a0e1b621a77556c296f3abea58f7880a9213)
+parse_grammar(go 0.23.4 967870d7d120e9b760e538aeb8331a72f70ffcca4f1eaf1e1dea5375886d25d2)
+parse_grammar(rust 0.23.2 71ce61738f8aff4531afed443572ca68aa74a66a07569a1d50863eb34787c782)
+parse_grammar(toml 0.7.0 7d52a7d4884f307aabc872867c69084d94456d8afcdc63b0a73031a8b29036dc)

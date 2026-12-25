@@ -265,10 +265,11 @@ static ParseStatus comment_lines(ParseEditor *e, const char *arg) {
     ParseView *v = parse_editor_view(e);
     ParseBuffer *b = v->buffer;
     const char *mode = parse_buffer_mode(b);
-    const char *prefix =
-        (!strcmp(mode, "c") || !strcmp(mode, "javascript") || !strcmp(mode, "json")) ? "//"
-        : !strcmp(mode, "scheme")                                                    ? ";"
-                                                                                     : "#";
+    const char *prefix = (!strcmp(mode, "c") || !strcmp(mode, "rust") || !strcmp(mode, "go") ||
+                          !strcmp(mode, "javascript") || !strcmp(mode, "json"))
+                             ? "//"
+                         : !strcmp(mode, "scheme") ? ";"
+                                                   : "#";
     size_t k = strlen(prefix), lo = v->cursor, hi = v->cursor;
     bool selected = v->selecting && v->mark != v->cursor;
     if (selected) {

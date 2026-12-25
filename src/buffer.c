@@ -75,6 +75,8 @@ const char *parse_buffer_mode(const ParseBuffer *b) {
                                                {".h", "c"},
                                                {".scm", "scheme"},
                                                {".s7", "scheme"},
+                                               {".go", "go"},
+                                               {".rs", "rust"},
                                                {".py", "python"},
                                                {".pyw", "python"},
                                                {".js", "javascript"},
