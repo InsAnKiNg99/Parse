@@ -733,6 +733,8 @@ ParseStatus parse_editor_init(ParseEditor *e) {
         r = parse_editing_register(e);
     if (!r)
         r = parse_search_register(e);
+    if (!r)
+        r = parse_session_register(e);
     static const char *const keys[][3] = {{"C-x C-f", "find-file"},
                                           {"C-x `", "next-error"},
                                           {"M-g n", "next-error"},

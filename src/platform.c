@@ -50,6 +50,34 @@ double parse_monotonic_seconds(void) {
     return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
 }
 #endif
+ParseStatus parse_absolute_path(const char *path, ParseString *out) {
+    if (!path || !*path || !out)
+        return PARSE_INVALID;
+#ifdef _WIN32
+    wchar_t *input = wide(path);
+    if (!input)
+        return PARSE_INVALID;
+    wchar_t *full = _wfullpath(NULL, input, 0);
+    parse_free(input);
+    if (!full)
+        return PARSE_IO;
+    int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, full, -1, NULL, 0, NULL, NULL);
+    char *utf8 = bytes > 0 ? parse_alloc((size_t)bytes) : NULL;
+    ParseStatus r = PARSE_NOMEM;
+    if (utf8 &&
+        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, full, -1, utf8, bytes, NULL, NULL))
+        r = parse_string_set(out, utf8, (size_t)bytes - 1);
+    parse_free(utf8);
+    free(full);
+#else
+    char *full = realpath(path, NULL);
+    if (!full)
+        return PARSE_IO;
+    ParseStatus r = parse_string_set(out, full, strlen(full));
+    free(full);
+#endif
+    return r;
+}
 /* Opening a FIFO can otherwise block the UI before the first read. */
 static ParseStatus open_document(const char *path, FILE **out) {
 #ifdef _WIN32

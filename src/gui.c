@@ -971,6 +971,10 @@ static void clipboard(Gui *g, const char *cmd) {
     report(g, r, cut ? "Cut" : "Copied");
 }
 static const char *argument_prompt(Gui *g, const char *cmd) {
+    if (!strcmp(cmd, "save-session"))
+        return "Save session to file: ";
+    if (!strcmp(cmd, "restore-session"))
+        return "Restore session from file: ";
     if (!strcmp(cmd, "count-matches"))
         return "Count matches: ";
     if (!strcmp(cmd, "goto-line"))
@@ -1421,6 +1425,10 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     ParseStatus r = parse_editor_command(g->e, cmd, arg);
     if (search_action(cmd))
         search_report(g, r);
+    else if (r == PARSE_CONFLICT &&
+             (!strcmp(cmd, "restore-session") || !strcmp(cmd, "save-session")))
+        report(g, PARSE_OK,
+               "Session blocked. Save changes first and choose a dedicated session file.");
     else if (r == PARSE_CONFLICT && quitting)
         begin_prompt(g, PROMPT_QUIT);
     else if (r == PARSE_CONFLICT && !strcmp(cmd, "save-buffer"))

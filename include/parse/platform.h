@@ -1,6 +1,7 @@
 #ifndef PARSE_PLATFORM_H
 #define PARSE_PLATFORM_H
 #include "parse/foundation.h"
+ParseStatus parse_absolute_path(const char *path, ParseString *out);
 FILE *parse_fopen(const char *path, const char *mode);
 ParseStatus parse_read_file(const char *path, ParseString *out);
 /* These operations fail when a destination already exists. */

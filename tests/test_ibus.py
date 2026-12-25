@@ -35,7 +35,9 @@ def scenario(binary, root):
             wait_for(p, lambda: frame.exists() and frame.stat().st_size > 10000)
             press = linux_keys(p.pid, binary)
             time.sleep(0.4)
-            run("ibus", "engine", engine)
+            # IBus 1.5.32 can return 1 after selecting an engine with no XKB
+            # override. Verify the actual active engine and committed text below.
+            subprocess.run(["ibus", "engine", engine], timeout=15)
             time.sleep(0.5)
             assert run("ibus", "engine") == engine
             run("xdotool", "key", "--delay", "110", *"pakstan")

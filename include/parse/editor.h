@@ -54,6 +54,7 @@ struct ParseEditor {
     void *native_runtime;
     const char *active_command;
 };
+ParseStatus parse_session_register(ParseEditor *e);
 ParseStatus parse_search_register(ParseEditor *e);
 const char *parse_search_mode(ParseEditor *e, const char *command);
 ParseStatus parse_replace_matches(ParseEditor *e, const char *find, size_t len, const char *with,

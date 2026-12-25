@@ -14,7 +14,7 @@ static void usage(void) {
     puts("Parse " PARSE_VERSION
          "\nUsage: parse [--software] [--portable] [--config settings.toml] [--init "
          "trusted.scm] "
-         "[file ...]\n       parse "
+         "[--session file] [file ...]\n       parse "
          "--eval '(+ 1 2)' | --package-plan INDEX NAME | --diagnostics | --version | --help");
 }
 static int run_editor(int argc, char **argv) {
@@ -81,6 +81,17 @@ static int run_editor(int argc, char **argv) {
 #endif
             if (r) {
                 fprintf(stderr, "Portable settings: %s\n", parse_status_string(r));
+                rc = 1;
+                break;
+            }
+        } else if (!strcmp(a, "--session")) {
+            if (++i >= argc) {
+                rc = 2;
+                break;
+            }
+            r = parse_editor_command(&e, "restore-session", argv[i]);
+            if (r) {
+                fprintf(stderr, "Session: %s\n", parse_status_string(r));
                 rc = 1;
                 break;
             }
