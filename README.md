@@ -6,11 +6,39 @@
 
 <p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
 
-**Parse 0.3.0 Preview 2 is an incomplete development build.** This branch includes experimental changes built on the [original v0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0). Extract the preview into a separate folder and back up important files.
-
-Parse supports Windows x86-64 and Linux x86-64. Parse is an independent project inspired by Emacs's programmable editing model. It does not execute Emacs Lisp packages or install MELPA/ELPA packages.
+**Parse is a programmable, keyboard-driven text editor for developers who want the speed of a native editor and the flexibility to shape their own workflow.** Built in C17 for Windows and Linux, it combines Emacs-inspired editing, an embedded s7 Scheme runtime, structural code navigation and a lightweight native interface. Use it as an editor out of the box, or extend it with your own commands, keybindings and scripts.
 
 ![Parse development build, captured from its SDL software renderer](docs/preview.png)
+
+> **Development preview:** Parse 0.3.0 Preview 2 is an incomplete development build based on the original [v0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0). It contains experimental changes. Extract it into a separate folder and back up important files. Parse is inspired by Emacs; it does not run Emacs Lisp packages or install MELPA/ELPA packages.
+
+## Quickstart
+
+**Windows x86-64 (portable)**
+
+1. Download [parse-windows-x86_64-portable.zip](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.2/parse-windows-x86_64-portable.zip).
+2. Extract the entire archive to a writable folder.
+3. Run `Parse.cmd`. Keep the included DLL files beside the executables.
+
+Or download and launch it from PowerShell:
+
+```powershell
+$archive = "$env:TEMP\parse-windows-x86_64-portable.zip"
+$destination = "$env:USERPROFILE\Parse"
+Invoke-WebRequest "https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.2/parse-windows-x86_64-portable.zip" -OutFile $archive
+Expand-Archive $archive -DestinationPath $destination -Force
+& "$destination\Parse.cmd"
+```
+
+**Linux x86-64 (Debian 13)**
+
+Install the runtime dependencies listed in the [Linux download instructions](#download-the-030-preview-for-windows-and-linux), download [parse-linux-x86_64.tar.gz](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.2/parse-linux-x86_64.tar.gz), extract it into a new directory, then run:
+
+```sh
+./bin/parse --portable
+```
+
+**First actions:** Press `Alt+X` to open the command palette, run `customize` to explore settings, and press `F1` to view the active keyboard bindings. Use `Ctrl+O` to open a file. Press `F12` to switch between Emacs and desktop keymaps.
 
 ## Features
 
