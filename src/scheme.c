@@ -142,6 +142,37 @@ static s7_pointer get_option(s7_scheme *sc, s7_pointer args) {
     parse_string_destroy(&value);
     return result;
 }
+static s7_pointer add_hook(s7_scheme *sc, s7_pointer args) {
+    return status(sc, parse_editor_hook(active, name(s7_car(args)), name(s7_cadr(args)), true));
+}
+static s7_pointer remove_hook(s7_scheme *sc, s7_pointer args) {
+    return status(sc, parse_editor_hook(active, name(s7_car(args)), name(s7_cadr(args)), false));
+}
+static s7_pointer line_number(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    ParseView *v = parse_editor_view(active);
+    return s7_make_integer(sc, (s7_int)parse_buffer_line_at(v->buffer, v->cursor) + 1);
+}
+static s7_pointer buffer_size(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    return s7_make_integer(sc, (s7_int)parse_buffer_size(parse_editor_view(active)->buffer));
+}
+static s7_pointer modified(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    return parse_buffer_dirty(parse_editor_view(active)->buffer) ? s7_t(sc) : s7_f(sc);
+}
+static s7_pointer replace_bytes(s7_scheme *sc, s7_pointer args) {
+    ParseBuffer *b = parse_editor_view(active)->buffer;
+    size_t a, z;
+    s7_pointer text = s7_caddr(args);
+    if (!s7_is_string(text) || !valid_point(s7_car(args), b, &a) ||
+        !valid_point(s7_cadr(args), b, &z) || z < a)
+        return status(sc, PARSE_INVALID);
+    size_t n = (size_t)s7_string_length(text);
+    if (n > PARSE_HISTORY_LIMIT || z - a > PARSE_HISTORY_LIMIT - n)
+        return status(sc, PARSE_UNSUPPORTED);
+    return status(sc, parse_editor_replace(active, a, z - a, s7_string(text), n));
+}
 static s7_pointer after_save(s7_scheme *sc, s7_pointer args) {
     s7_pointer target = s7_car(args);
     const char *command = name(target);
@@ -246,6 +277,16 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
     s7_define_function(sc, "syntax-node", syntax_node, 0, 0, false,
                        "Get (type start end) at point or #f");
     s7_define_function(sc, "get-option", get_option, 1, 0, false, "Read a built-in option");
+    s7_define_function(sc, "add-hook!", add_hook, 2, 0, false, "Register an ordered file hook");
+    s7_define_function(sc, "remove-hook!", remove_hook, 2, 0, false,
+                       "Remove a registered file hook");
+    s7_define_function(sc, "line-number", line_number, 0, 0, false, "One-based current line");
+    s7_define_function(sc, "buffer-size", buffer_size, 0, 0, false,
+                       "Document length in UTF-8 bytes");
+    s7_define_function(sc, "buffer-modified?", modified, 0, 0, false,
+                       "Whether the active buffer has unsaved edits");
+    s7_define_function(sc, "replace-bytes!", replace_bytes, 3, 0, false,
+                       "Replace a grapheme-aligned byte range");
     s7_define_function(sc, "after-save!", after_save, 1, 0, false,
                        "Set the command invoked with the saved path, or #f to clear");
     s7_define_function(sc, "set-option!", option, 2, 0, false, "Set a built-in option");

@@ -73,6 +73,32 @@ int main(void) {
     CHECK(!parse_scheme_eval(&e, "(execute-command 'undo) (buffer-text)", &out) &&
           !strcmp(out.data, "\"é👩‍💻\""));
     CHECK(!parse_scheme_eval(&e, "(syntax-node)", &out) && !strcmp(out.data, "#f"));
+    CHECK(!parse_scheme_eval(
+        &e,
+        "(define events \"\") "
+        "(register-command! 'opened \"Open\" (lambda (f) (set! events (string-append events "
+        "\"o\")))) "
+        "(register-command! 'prepare \"Prep\" (lambda (f) (replace-bytes! 0 1 \"!\"))) "
+        "(register-command! 'saved \"Saved\" (lambda (f) (set! events (string-append events "
+        "\"s\")))) "
+        "(add-hook! 'after-open 'opened) (add-hook! 'after-open 'opened) "
+        "(add-hook! 'before-save 'prepare) (add-hook! 'after-save 'saved)",
+        &out));
+    CHECK(!parse_write_file("hook-file.txt", "x", 1));
+    CHECK(!parse_editor_new(&e, "hook-file.txt"));
+    CHECK(!parse_editor_command(&e, "save-buffer", NULL));
+    CHECK(!parse_scheme_eval(&e, "(list events (line-number) (buffer-size) (buffer-modified?))",
+                             &out));
+    CHECK(!strcmp(out.data, "(\"os\" 1 1 #f)"));
+    CHECK(!parse_read_file("hook-file.txt", &out) && !strcmp(out.data, "!"));
+    CHECK(!parse_scheme_eval(
+        &e, "(remove-hook! 'before-save 'prepare) (add-hook! 'before-save 'save-buffer)", &out));
+    CHECK(!parse_editor_insert(&e, "b", 1));
+    CHECK(parse_editor_command(&e, "save-buffer", NULL) == PARSE_CONFLICT);
+    CHECK(!parse_read_file("hook-file.txt", &out) && !strcmp(out.data, "!"));
+    CHECK(!parse_scheme_eval(&e, "(remove-hook! 'before-save 'save-buffer)", &out));
+    CHECK(parse_scheme_eval(&e, "(add-hook! 'bad 'saved)", &out) == PARSE_INVALID);
+    remove("hook-file.txt");
     remove("scheme-save.txt");
     parse_string_destroy(&out);
     parse_scheme_destroy(&e);

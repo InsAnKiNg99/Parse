@@ -210,6 +210,64 @@ void parse_editor_line_move(ParseEditor *e, int delta) {
         pos = parse_buffer_next(v->buffer, pos);
     v->cursor = pos > end ? end : pos;
 }
+typedef enum { AFTER_OPEN, BEFORE_SAVE, AFTER_SAVE } HookEvent;
+typedef struct {
+    HookEvent event;
+    const char *command;
+} Hook;
+ParseStatus parse_editor_hook(ParseEditor *e, const char *event, const char *command, bool add) {
+    if (!event || !command)
+        return PARSE_INVALID;
+    if (e->running_after_save)
+        return PARSE_CONFLICT;
+    HookEvent kind;
+    if (!strcmp(event, "after-open"))
+        kind = AFTER_OPEN;
+    else if (!strcmp(event, "before-save"))
+        kind = BEFORE_SAVE;
+    else if (!strcmp(event, "after-save"))
+        kind = AFTER_SAVE;
+    else
+        return PARSE_INVALID;
+    for (size_t i = 0; i < e->hooks.len; i++) {
+        Hook *h = parse_vector_at(&e->hooks, i);
+        if (h->event != kind || strcmp(h->command, command))
+            continue;
+        if (!add) {
+            memmove(h, h + 1, (e->hooks.len - i - 1) * sizeof *h);
+            e->hooks.len--;
+        }
+        return PARSE_OK;
+    }
+    if (!add)
+        return PARSE_NOTFOUND;
+    for (size_t i = 0; i < e->commands.len; i++) {
+        const ParseCommand *cmd = parse_vector_at(&e->commands, i);
+        if (!strcmp(cmd->name, command)) {
+            Hook hook = {kind, cmd->name};
+            return parse_vector_push(&e->hooks, &hook);
+        }
+    }
+    return PARSE_NOTFOUND;
+}
+static ParseStatus run_hooks(ParseEditor *e, HookEvent kind, const char *path) {
+    if (e->running_after_save)
+        return PARSE_CONFLICT;
+    ParseBuffer *origin = buf(e);
+    e->running_after_save = true;
+    ParseStatus r = PARSE_OK;
+    if (kind == AFTER_SAVE && e->after_save.len)
+        r = parse_editor_command(e, e->after_save.data, path);
+    for (size_t i = 0; !r && i < e->hooks.len; i++) {
+        Hook *h = parse_vector_at(&e->hooks, i);
+        if (h->event == kind && buf(e) == origin)
+            r = parse_editor_command(e, h->command, path);
+    }
+    if (buf(e) != origin)
+        r = PARSE_CONFLICT;
+    e->running_after_save = false;
+    return r;
+}
 static void visit(ParseEditor *e, ParseBuffer *next) {
     ParseView *view = parse_editor_view(e);
     if (view->buffer == next)
@@ -219,6 +277,8 @@ static void visit(ParseEditor *e, ParseBuffer *next) {
                         .cursor = parse_buffer_snap(next, parse_buffer_point(next), true)};
 }
 ParseStatus parse_editor_new(ParseEditor *e, const char *path) {
+    if (e->running_after_save)
+        return PARSE_CONFLICT;
     if (path && *path) {
         for (size_t i = 0; i < e->buffers.len; i++) {
             ParseBuffer *b = *(ParseBuffer **)parse_vector_at(&e->buffers, i);
@@ -242,6 +302,8 @@ ParseStatus parse_editor_new(ParseEditor *e, const char *path) {
         return r;
     }
     visit(e, b);
+    if (path && *path && run_hooks(e, AFTER_OPEN, parse_buffer_path(b)))
+        parse_editor_message(e, "File opened. An after-open hook failed.");
     return PARSE_OK;
 }
 ParseStatus parse_editor_switch(ParseEditor *e, size_t i) {
@@ -306,6 +368,8 @@ static ParseStatus cmd_new(ParseEditor *e, const char *a) {
     return parse_editor_new(e, NULL);
 }
 ParseStatus parse_editor_after_save(ParseEditor *e, const char *command) {
+    if (e->running_after_save)
+        return PARSE_CONFLICT;
     if (!command) {
         parse_string_destroy(&e->after_save);
         return PARSE_OK;
@@ -323,15 +387,19 @@ static ParseStatus cmd_save(ParseEditor *e, const char *a) {
     if (e->running_after_save)
         return PARSE_CONFLICT;
     ParseBuffer *b = buf(e);
-    ParseStatus r = parse_buffer_save(b, a);
+    const char *path = a && *a ? a : parse_buffer_path(b);
+    if (!*path || parse_buffer_generated(b))
+        return PARSE_INVALID;
+    ParseStatus r = run_hooks(e, BEFORE_SAVE, path);
+    if (r) {
+        parse_editor_message(e, "A before-save hook failed. File was not written.");
+        return r;
+    }
+    r = parse_buffer_save(b, a);
     if (r)
         return r;
     /* The write is committed. A hook failure must not be reported as a failed save. */
-    if (e->after_save.len) {
-        e->running_after_save = true;
-        r = parse_editor_command(e, e->after_save.data, parse_buffer_path(b));
-        e->running_after_save = false;
-    }
+    r = run_hooks(e, AFTER_SAVE, parse_buffer_path(b));
     parse_editor_message(e, r ? "Saved. After-save command failed."
                             : parse_buffer_dirty(b)
                                 ? "Saved. After-save command changed the buffer."
@@ -720,6 +788,7 @@ ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, con
 ParseStatus parse_editor_init(ParseEditor *e) {
     memset(e, 0, sizeof *e);
     parse_vector_init(&e->buffers, sizeof(ParseBuffer *));
+    parse_vector_init(&e->hooks, sizeof(Hook));
     parse_vector_init(&e->commands, sizeof(ParseCommand));
     parse_vector_init(&e->bindings, sizeof(ParseBinding));
     e->view_count = e->node_count = 1;
@@ -871,6 +940,7 @@ void parse_editor_destroy(ParseEditor *e) {
         parse_string_destroy(&b->mode);
     }
     parse_vector_destroy(&e->buffers);
+    parse_vector_destroy(&e->hooks);
     parse_vector_destroy(&e->commands);
     parse_vector_destroy(&e->bindings);
     parse_string_destroy(&e->query);

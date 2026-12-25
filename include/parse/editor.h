@@ -48,6 +48,7 @@ struct ParseEditor {
     ParseString query;
     ParseSearch search;
     ParseString message, pending_keys, portable_settings, after_save;
+    ParseVector hooks;
     bool running_after_save;
     void *scheme;
     void *user_data;
@@ -85,6 +86,7 @@ ParseStatus parse_editor_bind_mode(ParseEditor *e, const char *mode, const char 
 ParseStatus parse_editor_key(ParseEditor *e, const char *key, bool *handled, const char **command);
 ParseStatus parse_editor_option(ParseEditor *e, const char *name, const char *value);
 ParseStatus parse_editor_get_option(const ParseEditor *e, const char *name, ParseString *out);
+ParseStatus parse_editor_hook(ParseEditor *e, const char *event, const char *command, bool add);
 ParseStatus parse_editor_after_save(ParseEditor *e, const char *command);
 void parse_editor_message(ParseEditor *e, const char *message);
 #endif

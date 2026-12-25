@@ -14,13 +14,18 @@ def run(*args):
 
 
 def scenario(binary, root):
-    run("ibus-daemon", "--daemonize", "--panel", "disable", "--config", "disable",
-        "--emoji-extension", "disable", "--cache", "none")
-    for _ in range(50):
+    # SDL's X11 backend uses XOpenIM. Wait for the IBus XIM bridge to own its
+    # selection before launching Parse, otherwise Xlib falls back to plain keys.
+    os.environ.update(LC_ALL="C.UTF-8", XMODIFIERS="@im=ibus")
+    subprocess.run(["ibus-daemon", "--daemonize", "--xim", "--panel", "disable",
+                    "--config", "disable", "--emoji-extension", "disable",
+                    "--cache", "none"], check=True, timeout=15)
+    for _ in range(100):
         time.sleep(0.1)
-        address = run("ibus", "address")
-        if address and address != "(null)":
+        if "ibus" in run("xprop", "-root", "XIM_SERVERS").lower():
             break
+    else:
+        raise RuntimeError("IBus did not register the XIM server")
     engine = "m17n:ur:phonetic"
     assert engine in run("ibus", "list-engine")
     frame = root / "ready.bmp"
@@ -28,7 +33,7 @@ def scenario(binary, root):
     init = root / "keys.scm"
     path.write_bytes(b"")
     init.write_text("""(define-key! "F7" 'save-buffer) (define-key! "F8" 'quit)""")
-    env = dict(os.environ, SDL_VIDEODRIVER="x11", SDL_IM_MODULE="ibus", IBUS_ADDRESS=address,
+    env = dict(os.environ, SDL_VIDEODRIVER="x11", SDL_IM_MODULE="ibus",
                PARSE_SMOKE_SCREENSHOT=str(frame))
     with subprocess.Popen([binary, "--software", "--init", init, path], env=env, cwd=root) as p:
         try:

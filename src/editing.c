@@ -326,7 +326,108 @@ static ParseStatus comment_lines(ParseEditor *e, const char *arg) {
     parse_string_destroy(&result);
     return r;
 }
+typedef struct {
+    const char *data;
+    size_t len, order;
+    bool drop;
+} Line;
+static int compare_text(const Line *a, const Line *b) {
+    int cmp = memcmp(a->data, b->data, a->len < b->len ? a->len : b->len);
+    return cmp ? cmp : (a->len > b->len) - (a->len < b->len);
+}
+static int original_order(const void *a, const void *b) {
+    const Line *x = a, *y = b;
+    return (x->order > y->order) - (x->order < y->order);
+}
+static int sorted_order(const void *a, const void *b) {
+    int cmp = compare_text(a, b);
+    return cmp ? cmp : original_order(a, b);
+}
+/* Move the text, leaving each separator in its original row. */
+static ParseStatus transform_lines(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseView *v = parse_editor_view(e);
+    ParseBuffer *b = v->buffer;
+    if (parse_buffer_generated(b))
+        return PARSE_UNSUPPORTED;
+    bool region = v->selecting && v->cursor != v->mark;
+    size_t first = 0, limit = parse_buffer_size(b);
+    if (!limit)
+        return PARSE_OK;
+    if (region) {
+        first = v->mark < v->cursor ? v->mark : v->cursor;
+        limit = v->mark > v->cursor ? v->mark : v->cursor;
+    }
+    first = parse_buffer_line_at(b, first);
+    size_t last = parse_buffer_line_at(b, limit - 1), count = last - first + 1;
+    size_t at = parse_buffer_line_start(b, first), end = parse_buffer_line_end(b, last);
+    if (end < at || end - at > PARSE_HISTORY_LIMIT / 2 || count > 262144)
+        return PARSE_UNSUPPORTED;
+    ParseString input = {0}, output = {0};
+    Line *lines = parse_alloc(count * sizeof *lines);
+    if (!lines)
+        return PARSE_NOMEM;
+    ParseStatus r = parse_buffer_copy(b, at, end - at, &input);
+    if (r)
+        goto done;
+    for (size_t i = 0; i < count; i++) {
+        size_t start = parse_buffer_line_start(b, first + i),
+               n = parse_buffer_line_end(b, first + i) - start;
+        const char *s = input.data + (start - at);
+        if (is(e, "delete-trailing-whitespace"))
+            while (n && (s[n - 1] == ' ' || s[n - 1] == '\t'))
+                n--;
+        lines[i] = (Line){s, n, i, false};
+    }
+    if (is(e, "sort-lines") || is(e, "delete-duplicate-lines")) {
+        qsort(lines, count, sizeof *lines, sorted_order);
+        if (is(e, "delete-duplicate-lines")) {
+            for (size_t i = 1; i < count; i++)
+                lines[i].drop = compare_text(&lines[i - 1], &lines[i]) == 0;
+            qsort(lines, count, sizeof *lines, original_order);
+        }
+    }
+    bool reverse = is(e, "reverse-lines");
+    size_t written = 0;
+    for (size_t i = 0; i < count && !r; i++) {
+        Line *line = &lines[reverse ? count - 1 - i : i];
+        if (line->drop)
+            continue;
+        if (written) {
+            size_t sep = parse_buffer_line_end(b, first + written - 1);
+            r = parse_string_append(&output, input.data + (sep - at),
+                                    parse_buffer_line_start(b, first + written) - sep);
+        }
+        if (!r)
+            r = parse_string_append(&output, line->data, line->len);
+        written++;
+    }
+    if (!r && (input.len != output.len || memcmp(input.data, output.data, output.len))) {
+        size_t point = v->cursor;
+        r = parse_editor_replace(e, at, input.len, output.data, output.len);
+        if (!r) {
+            if (region) {
+                v->mark = at;
+                v->cursor = at + output.len;
+                v->selecting = v->cursor != v->mark;
+            } else {
+                v->cursor = parse_buffer_snap(b, point, false);
+                v->selecting = false;
+            }
+        }
+    }
+done:
+    parse_string_destroy(&input);
+    parse_string_destroy(&output);
+    parse_free(lines);
+    return r;
+}
 static const ParseCommand commands[] = {
+    {"sort-lines", "Sort selected lines or the document by UTF-8 bytes", transform_lines},
+    {"reverse-lines", "Reverse selected lines or the document", transform_lines},
+    {"delete-duplicate-lines", "Keep the first occurrence of each line", transform_lines},
+    {"delete-trailing-whitespace",
+     "Trim trailing spaces and tabs on selected lines or the document", transform_lines},
     {"move-line-up", "Move current line up", move_line},
     {"move-line-down", "Move current line down", move_line},
     {"toggle-comment", "Toggle line comments on current or selected lines", comment_lines},
