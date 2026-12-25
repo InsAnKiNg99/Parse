@@ -1,0 +1,57 @@
+name: Bug report
+description: Report a reproducible problem in Parse
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: "Please search existing issues first. Do not include private files, credentials or sensitive document contents."
+  - type: input
+    id: version
+    attributes:
+      label: Parse version
+      description: Include the release tag or commit if known.
+      placeholder: "0.3.0-preview.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows x86-64
+        - Linux x86-64
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS version, compiler/build type, renderer, display server and relevant dependencies.
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest sequence that reliably reproduces the issue.
+      placeholder: "1. Start Parse ...\n2. Open ...\n3. Press ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostics and logs
+      description: Paste relevant output after removing personal paths, tokens and other private data.
+      render: text
