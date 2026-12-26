@@ -2,7 +2,7 @@
 
 **Edit code without leaving the keyboard.** Parse is a native Windows and Linux text editor for developers who want to turn repeated edits into their own commands. Press `Alt+X` to find an action, bind it to a key, or automate it in Scheme.
 
-[**Download Preview 4**](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.4) · [Quickstart](#quickstart) · [18-second demo](docs/parse-demo.gif) · [Keyboard guide](docs/shortcuts.md)
+[**Download Preview 5**](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.5) · [Quickstart](#quickstart) · [18-second demo](docs/parse-demo.gif) · [Keyboard guide](docs/shortcuts.md)
 
 ![Parse splits a Lua script and a TOML file into panes, finds text, expands a syntax selection, zooms and switches themes](docs/parse-demo.gif)
 
@@ -12,15 +12,15 @@
 
 ## Quickstart
 
-**0.3.0 Preview 4 is experimental.** Try a scratch file first. Use a fresh directory and back up important files. [Verify the archive signatures](docs/verification.md) before extracting if you need to establish download integrity. [Original 0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0).
+**0.3.0 Preview 5 is experimental.** Try a scratch file first. Use a fresh directory and back up important files. [Verify the archive signatures](docs/verification.md) before extracting if you need to establish download integrity. [Original 0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0).
 
 ### Windows x86-64
 
-Extract the [portable ZIP](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.4/parse-windows-x86_64-portable.zip) and open `Parse\Parse.cmd`. Or run this in PowerShell to try it in a new temporary folder.
+Extract the [portable ZIP](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.5/parse-windows-x86_64-portable.zip) and open `Parse\Parse.cmd`. Or run this in PowerShell to try it in a new temporary folder.
 
 ```powershell
 $dir = Join-Path $env:TEMP ("Parse-" + [guid]::NewGuid())
-$url = "https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.4/parse-windows-x86_64-portable.zip"
+$url = "https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.5/parse-windows-x86_64-portable.zip"
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$dir.zip" -ErrorAction Stop
 Expand-Archive -LiteralPath "$dir.zip" -DestinationPath $dir -ErrorAction Stop
 & "$dir\Parse\Parse.cmd"
@@ -33,13 +33,13 @@ Run in a desktop terminal. The first command installs the runtime libraries and 
 ```sh
 sudo apt install -y ca-certificates curl libsdl3-0 libsdl3-ttf0 libfribidi0 libpcre2-8-0 libx11-6 libibus-1.0-5 libarchive13t64 libsodium23 libcurl4t64 fonts-dejavu-core &&
 dir=$(mktemp -d) && cd "$dir" &&
-curl -fL -o parse.tar.gz https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.4/parse-linux-x86_64.tar.gz &&
+curl -fL -o parse.tar.gz https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.5/parse-linux-x86_64.tar.gz &&
 tar -xzf parse.tar.gz && ./bin/parse --portable
 ```
 
 ### Open a project file
 
-Press `Ctrl+O` or run `Alt+X find-file`. Type the start of a folder name and press `Tab`. Parse completes the path relative to the active file or directory. If several entries match, use the arrows and `Tab` to choose one. Press Enter to open a file or browse a directory. `Ctrl+Backspace` goes up a level. [More completion shortcuts](docs/shortcuts.md#file-and-command-completion).
+Press `Ctrl+O` or press `Alt+X` and type `find file`. Space joins command words with a hyphen. Shift+Space inserts a literal space. Type the start of a folder name and press `Tab`. Parse completes the path relative to the active file or directory. If several entries match, use the arrows and `Tab` to choose one. Press Enter to open a file or browse a directory. `Ctrl+Backspace` goes up a level. [More completion shortcuts](docs/shortcuts.md#file-and-command-completion).
 
 ### Try your first command
 
@@ -64,7 +64,7 @@ Type a few lines, press `Alt+X`, enter `split-window-right` and press Enter. Use
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.4)
+## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.5)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
 - **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0`, `libfribidi0`, `libx11-6` and `libibus-1.0-5`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.

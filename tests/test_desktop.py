@@ -167,8 +167,8 @@ def scenario(binary, root):
                 wait_for(process, expected)
                 print(f"Desktop {stage} verified on disk")
             # Start outside the project. Both partial names must complete through spaces.
-            for step in (4, "find-f", "Tab", "Return", "bro", "Tab", "tar", "Tab", "Return",
-                         4, "go-to-line 2", "Return", 6, 7):
+            for step in (4, "find f", "Tab", "Return", "bro", "Tab", "tar", "Tab", "Return",
+                         4, "go to line 2", "Return", 6, 7):
                 press(step)
                 time.sleep(0.08)
 
@@ -178,7 +178,7 @@ def scenario(binary, root):
             wait_for(process, completed)
             if not saved():
                 raise RuntimeError("Opening a sibling file modified the original")
-            print("M-x, folder and file Tab completion, goto-line and save verified on disk")
+            print("M-x Space, folder and file Tab completion, goto-line and save verified on disk")
             press(8)
             if process.wait(timeout=10):
                 raise RuntimeError("Unclean shutdown")

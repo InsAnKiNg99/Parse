@@ -17,6 +17,8 @@
 
 ## File and command completion
 
+**Space joins words in M-x.** Type `find file` to see `find-file`, or `go to line 42` to run `go-to-line 42`. Once a name is complete and no longer hyphenated command starts with it, Space begins the argument. For a short command that also starts a longer name, such as `search` or `save`, press Shift+Space for a literal space or Tab to finish the name before Space. Pasted commands, arguments, search text and paths keep their spaces.
+
 - Open with Ctrl+O, C-x C-f or Alt+X `find-file`. From `main.c`, type `sr` and press Tab to complete `src/`. Type `gui` and Tab again, then Enter to open `gui.c`. You can also type `find-file sr` directly in the palette and press Tab.
 - Relative paths start beside the active file, inside the current directory listing, or in the working directory for scratch buffers. Absolute paths and `~/` work too. On Windows you can use backslashes or forward slashes. Enter spaces literally, without quotes.
 - Tab completes an exact directory with a trailing separator, a single match, or the common prefix. With multiple matches use Up/Down, Shift+Tab or Page Up/Page Down. Tab accepts the highlighted choice or the first row. Enter opens the explicitly selected entry or the typed path. A directory opens a listing. An unsuccessful open leaves the path editable.

@@ -80,6 +80,7 @@ typedef struct {
     SDL_FRect rects[PARSE_MAX_VIEWS];
     bool follow, redraw, captured, verify_frame, frame_ok;
     char suppress[16];
+    bool name_completed;
 #ifdef PARSE_HAVE_TTF
     TextRenderer text;
 #endif
@@ -716,11 +717,33 @@ static bool file_prompt(Gui *g) {
                                              !strcmp(g->argument_command, "directory-new-file")));
 }
 static void reset_choices(Gui *g) {
+    g->name_completed = false;
     path_clear(&g->paths);
     g->hint = NULL;
     g->candidate = 0;
     g->page_start = 0;
 }
+/* Space joins command words. Once a complete name has no longer dashed
+   form, Space starts its argument. Tab locks even a short alias such as "find". */
+static void command_space(Gui *g, bool literal) {
+    const char *name = g->input.data;
+    bool join = !literal && !g->name_completed && g->input.len && !strpbrk(name, " \t");
+    bool exact = false;
+    if (join) {
+        const char *resolved = resolve_name(g, name);
+        exact = resolved && !SDL_strcasecmp(name, resolved);
+    }
+    reset_choices(g);
+    if (parse_string_append(&g->input, join ? "-" : " ", 1))
+        return;
+    if (exact) {
+        const char *top;
+        if (!candidates(g, &top, 1) || SDL_strncasecmp(top, g->input.data, g->input.len))
+            g->input.data[g->input.len - 1] = ' ';
+    }
+    g->redraw = true;
+}
+
 static ParseStatus resolve_path(Gui *g, const char *input, ParseString *out) {
     ParseBuffer *b = parse_editor_view(g->e)->buffer;
     return path_resolve(out, input, parse_buffer_path(b),
@@ -1884,6 +1907,12 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
             submit(g);
             return;
         }
+        if (c == SDLK_SPACE && !ctrl && !alt && g->prompt == PROMPT_COMMAND) {
+            command_space(g, shift);
+            /* Most backends also send the corresponding text event. */
+            strcpy(g->suppress, " ");
+            return;
+        }
         if (c == SDLK_TAB && g->prompt == PROMPT_COMMAND) {
             const char *suffix = NULL;
             const char *cmd = inline_file_command(g, &suffix);
@@ -1940,7 +1969,8 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
                 g->candidate = (int)(at % 6);
             } else if (c == SDLK_TAB && n) {
                 const char *item = items[g->candidate < (int)n ? g->candidate : 0];
-                parse_string_set(&g->input, item, strlen(item));
+                if (!parse_string_set(&g->input, item, strlen(item)))
+                    g->name_completed = g->prompt == PROMPT_COMMAND;
                 if (g->prompt == PROMPT_ARGUMENT)
                     parse_string_append(&g->input, " ", 1);
                 g->hint = NULL;
@@ -2138,7 +2168,9 @@ static void event(Gui *g, SDL_Event *ev) {
             g->suppress[0] = 0;
             break;
         }
-        if (g->prompt != PROMPT_NONE) {
+        if (g->prompt == PROMPT_COMMAND && !strcmp(ev->text.text, " ")) {
+            command_space(g, false);
+        } else if (g->prompt != PROMPT_NONE) {
             reset_choices(g);
             parse_string_append(&g->input, ev->text.text, strlen(ev->text.text));
             g->redraw = true;
@@ -2330,6 +2362,41 @@ static bool check_shortcuts(void) {
     EXPECT(!strcmp(g->input.data, "go-to-line"));
     test_press(g, SDLK_RETURN, 0);
     EXPECT(strstr(e.message.data, "Jump to a line"));
+    test_press(g, SDLK_X, SDL_KMOD_ALT);
+    test_type(g, "find");
+    test_press(g, SDLK_SPACE, 0);
+    test_type(g, " ");
+    EXPECT(!strcmp(g->input.data, "find-"));
+    test_type(g, "file");
+    test_press(g, SDLK_SPACE, 0);
+    test_type(g, " ");
+    test_type(g, "my");
+    test_type(g, " ");
+    test_type(g, "project");
+    EXPECT(!strcmp(g->input.data, "find-file my project"));
+    test_press(g, SDLK_U, SDL_KMOD_CTRL);
+    test_type(g, "search");
+    test_press(g, SDLK_SPACE, SDL_KMOD_SHIFT);
+    test_type(g, " ");
+    EXPECT(!strcmp(g->input.data, "search "));
+    test_press(g, SDLK_U, SDL_KMOD_CTRL);
+    test_type(g, "save");
+    test_press(g, SDLK_TAB, 0);
+    test_type(g, " ");
+    EXPECT(!strcmp(g->input.data, "save "));
+    test_press(g, SDLK_U, SDL_KMOD_CTRL);
+    test_type(g, "set");
+    test_type(g, " ");
+    test_type(g, "variable");
+    test_type(g, " ");
+    test_submit(g, "font-size 16");
+    EXPECT(g->prompt == PROMPT_NONE && e.font_size == 16);
+    test_press(g, SDLK_O, SDL_KMOD_CTRL);
+    test_type(g, "my");
+    test_press(g, SDLK_SPACE, 0);
+    test_type(g, " ");
+    EXPECT(!strcmp(g->input.data, "my "));
+    test_press(g, SDLK_ESCAPE, 0);
     MX("not-a-parse-command 2");
     EXPECT(g->prompt == PROMPT_COMMAND && g->hint);
     test_press(g, SDLK_U, SDL_KMOD_CTRL);

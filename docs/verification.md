@@ -1,8 +1,8 @@
-# Verifying Parse Preview 4
+# Verifying Parse Preview 5
 
 ## Archive signatures
 
-Download the archive, its matching `.sig` file and `parse-release.pem` from the [release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.4). Before extracting, check the SHA-256 of the exact public key file against the release job log for the tagged commit. Use a fingerprint obtained through a trusted channel. A key downloaded together with a file cannot establish the publisher’s identity on its own.
+Download the archive, its matching `.sig` file and `parse-release.pem` from the [release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.5). Before extracting, check the SHA-256 of the exact public key file against the release job log for the tagged commit. Use a fingerprint obtained through a trusted channel. A key downloaded together with a file cannot establish the publisher’s identity on its own.
 
 Use OpenSSL 3 in a shell or PowerShell. The first command prints the public key fingerprint. Run the verification command for your archive.
 

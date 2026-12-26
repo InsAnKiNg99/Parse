@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-preview.5 (incomplete)
+
+- Type multiword M-x commands with Space, such as `find file` and `go to line 2`. Use Shift+Space for a literal separator or Tab to finish a command name.
+- Exercise Space input in both the desktop file navigation test and the palette smoke tests. Preserve spaces in file paths, inline arguments and pasted text.
+
 ## 0.3.0-preview.4 (incomplete)
 
 - Complete file and folder names with Tab. Browse directories with Enter and recover failed paths without retyping. Keep long path endings visible.
