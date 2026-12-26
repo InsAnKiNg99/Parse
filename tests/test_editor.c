@@ -131,6 +131,37 @@ int main(void) {
     CHECK(!parse_editor_command(&e, "undo", NULL));
     CHECK(!parse_editor_command(&e, "redo", NULL) && parse_editor_view(&e)->cursor == 3);
     parse_editor_destroy(&e);
+    CHECK(!parse_editor_init(&e));
+    const char *file = "parse-create-test.txt";
+    remove(file);
+    CHECK(parse_editor_command(&e, "reopen-closed-file", NULL) == PARSE_NOTFOUND);
+    CHECK(!parse_editor_command(&e, "create-file", file));
+    CHECK(!parse_editor_paste(&e, "x\r\ny\rz\n"));
+    CHECK(parse_buffer_find(parse_editor_view(&e)->buffer, 0, "x\ny\nz\n", 6) == 0);
+    CHECK(!parse_editor_command(&e, "undo", NULL));
+    CHECK(!parse_editor_insert(&e, "abc\r\nxyz", 8));
+    ParseView *opened = parse_editor_view(&e);
+    ParseBuffer *original = opened->buffer;
+    CHECK(!parse_editor_new(&e, "./parse-create-test.txt") && e.buffers.len == 2);
+    CHECK(opened->buffer == original && parse_buffer_dirty(original));
+    CHECK(parse_editor_command(&e, "kill-buffer", NULL) == PARSE_CONFLICT);
+    CHECK(!parse_editor_command(&e, "save-buffer", NULL));
+    opened->cursor = 5;
+    CHECK(!parse_editor_command(&e, "kill-buffer", NULL));
+    CHECK(parse_editor_command(&e, "create-file", file) == PARSE_CONFLICT && e.buffers.len == 1);
+    CHECK(!parse_editor_command(&e, "reopen-closed-file", NULL));
+    CHECK(opened->cursor == 5 && parse_buffer_size(opened->buffer) == 8 &&
+          parse_buffer_crlf(opened->buffer));
+    CHECK(!parse_editor_paste(&e, "a\nb\r\nc\r"));
+    CHECK(parse_buffer_find(opened->buffer, 0, "a\r\nb\r\nc\r\n", 9) == 5);
+    CHECK(!parse_editor_command(&e, "undo", NULL));
+    CHECK(!parse_editor_command(&e, "kill-buffer", NULL));
+    CHECK(!remove(file));
+    CHECK(parse_editor_command(&e, "reopen-closed-file", NULL) == PARSE_NOTFOUND);
+    CHECK(!parse_write_file(file, "a", 1));
+    CHECK(!parse_editor_command(&e, "reopen-closed-file", NULL) && opened->cursor == 1);
+    remove(file);
+    parse_editor_destroy(&e);
     puts("editor tests passed");
     return 0;
 }

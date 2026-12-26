@@ -1,5 +1,8 @@
 [editor]
+keymap = "classic"
+indent_width = 4
+auto_indent = true
 line_numbers = "absolute"
 [appearance]
 font_size = 16
-theme = "dark"
+theme = "monokai"

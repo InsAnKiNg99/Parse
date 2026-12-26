@@ -1,11 +1,16 @@
 # Keyboard and M-x guide
 
-**F12** switches between Emacs and desktop shortcuts. **F1** lists active shortcuts. **F2** lists buffers. **Esc** cancels a prompt or returns from help. Use **Alt+X** to run a named command. In shortcut names, C means Ctrl, M means Alt and S means Shift. Press the chords in sequence, so `C-x C-s` means Ctrl+X followed by Ctrl+S.
+**F12** switches between Classic and desktop shortcuts. **F1** lists active shortcuts. **F2** lists buffers. **Esc** cancels a prompt or returns from help. Use **Alt+X** to run a named command. In shortcut names, C means Ctrl, M means Alt and S means Shift. Press the chords in sequence, so `C-x C-s` means Ctrl+X followed by Ctrl+S.
 
 ## Everyday tasks
 
+- **Preview a theme** with `choose-theme`, filter by name and use arrows to compare colors. Enter applies the choice. Esc cancels. See the [24 palettes](../GUIDE.md#choose-a-theme).
+- **Correct a prompt** with Left, Right, Home and End. Hold Shift to select or Ctrl to move by word. Use Ctrl+A/X/C/V to select all, cut, copy or paste. Delete and Backspace remove one text cluster or selection.
+- **Create and reopen files** with Ctrl+Enter in the Ctrl+O prompt and Ctrl+Shift+T in a document. You can drop a file onto a window. The status bar includes LF or CRLF. Pasted line endings follow the current document.
+- **Control indentation** with `set-variable indent-width 2` (1–8 spaces) or `set-variable auto-indent off`. Enter inherits indentation by default. Shift+Enter always inserts a plain line break. Ctrl+Enter adds a line below and Ctrl+Shift+Enter adds one above.
+- **Navigate** with `goto-line 42:7`. Lines and columns start at one. Vertical moves remember the preferred column across short lines.
 - **Zoom** with Ctrl+Plus or Ctrl+=, Ctrl+Minus, Ctrl+0 and Ctrl+wheel. Keypad Plus, Minus and 0 work with Ctrl. Sizes range from 8 to 48 and reset to 16.
-- **Keep your settings** in portable mode by running `save-settings`. You can also set `keymap = "desktop"` or `keymap = "emacs"` under `[editor]` in parse.toml. Run `desktop-keymap` or `emacs-keymap` to select one explicitly.
+- **Keep your settings** in portable mode by running `save-settings`. You can also set `keymap = "desktop"` or `keymap = "classic"` under `[editor]` in parse.toml. Run `desktop-keymap` or `classic-keymap` to select one explicitly.
 - **Browse commands** with Up, Down, Page Up or Page Down. Complete a name with Tab and run it with Enter. Exact names win over partial matches. Ctrl+V pastes the first clipboard line into a prompt and Ctrl+U clears the prompt.
 - **Navigate and select** with the arrows, Home, End and Page Up or Page Down. Add Ctrl to Left or Right to move by word, or to Home or End for document boundaries. Hold Shift to extend the selection. Drag, Shift+click, double-click or triple-click for mouse selection.
 - **Find and replace** with `search`, F3 and Shift+F3. Use Alt+R for regex, Alt+C for ignore case and Ctrl+Shift+H for Replace All.
@@ -28,7 +33,7 @@
 
 ## Search and replacement
 
-Open Find with Ctrl+S (Emacs) or Ctrl+F (desktop). Find starts at the cursor and wraps. F3 repeats forward and Shift+F3 repeats backward. In a pattern prompt, Up and Down browse the last 16 distinct queries in this session. Return on an empty Find prompt repeats the last search.
+Open Find with Ctrl+S (Classic) or Ctrl+F (desktop). Find starts at the cursor and wraps. F3 repeats forward and Shift+F3 repeats backward. In a pattern prompt, Up and Down browse the last 16 distinct queries in this session. Return on an empty Find prompt repeats the last search.
 
 Both modes start off. Alt+R toggles PCRE2 regex syntax and Alt+C toggles Unicode case-insensitive matching. The switches are independent and stay active across buffers. Explicit commands such as `search-regex` enable the named option and leave the other unchanged. `search-literal` turns off regex. Recall a query with the current switches or change them while the pattern prompt is open.
 
@@ -51,7 +56,7 @@ Patterns are limited to 65,536 UTF-8 bytes and PCRE2 compilation limits. Complex
 
 Mode-specific or custom bindings may override this table. A dash indicates a prefix or an unavailable binding for that keymap. Contextual controls such as Esc and the mouse are described above.
 
-| Key sequence | Emacs | Desktop |
+| Key sequence | Classic | Desktop |
 |---|---|---|
 | `C-x C-f` | `find-file` | — |
 | `` C-x ` `` | `next-error` | — |
@@ -165,6 +170,12 @@ Mode-specific or custom bindings may override this table. A dash indicates a pre
 | `Backspace` | `backward-delete-char` | `backward-delete-char` |
 | `Delete` | `delete-char` | `delete-char` |
 | `Return` | `newline` | `newline` |
+| `S-Return` | `newline-plain` | `newline-plain` |
+| `C-Return` | `open-line-below` | `open-line-below` |
+| `C-S-Return` | `open-line-above` | `open-line-above` |
+| `C-S-j` | `join-lines` | `join-lines` |
+| `M-t` | `transpose-chars` | `transpose-chars` |
+| `C-S-t` | `reopen-closed-file` | `reopen-closed-file` |
 | `Tab` | `indent` | `indent` |
 
 
@@ -180,19 +191,24 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `backward-word` | Move to the start of the previous word |
 | `beginning-of-buffer` | Move to the start of the document |
 | `beginning-of-line` | Move to line start |
-| `cancel` | Clear transient state |
 | `cancel-process` | Stop running process |
+| `cancel` | Clear transient state |
+| `choose-theme` | Preview and apply a palette |
+| `classic-keymap` | Restore Classic shortcuts |
 | `compile-buffer` | Compile current file to a new output path |
 | `compile-project` | Run a project build command |
 | `compile-trusted-extension` | Compile trusted C in process with explicit yes |
 | `copy-region` | Copy selection to clipboard |
 | `count-matches` | Count non-overlapping matches in this document |
+| `count-words` | Count words, graphemes and bytes in the selection or document |
+| `create-file` | Create and open a new file at an unused path |
 | `customize` | Edit appearance and line numbers |
 | `cut-region` | Copy selection then delete it |
 | `delete-char` | Delete next grapheme |
 | `delete-duplicate-lines` | Keep the first occurrence of each line |
 | `delete-line` | Delete current line |
 | `delete-other-windows` | Keep selected pane |
+| `delete-trailing-whitespace` | Trim trailing spaces and tabs |
 | `delete-window` | Close just the focused pane |
 | `delete-word` | Delete the next word |
 | `describe-bindings` | Show shortcuts for this keymap |
@@ -209,23 +225,23 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `directory-refresh` | Refresh the directory listing |
 | `directory-rename` | Rename an entry |
 | `downcase-region` | Lowercase selected text |
-| `delete-trailing-whitespace` | Trim trailing spaces and tabs |
 | `duplicate-line` | Duplicate current line |
-| `emacs-keymap` | Restore Emacs shortcuts |
 | `end-of-buffer` | Move to the end of the document |
 | `end-of-line` | Move to line end |
 | `eval-buffer` | Evaluate current trusted Scheme buffer |
 | `eval-expression` | Evaluate trusted Scheme |
-| `expand-syntax-selection` | Select the next enclosing syntax node |
 | `execute-command` | Open the M-x palette |
+| `expand-syntax-selection` | Select the next enclosing syntax node |
 | `find-file` | Open a UTF-8 file or browse a directory |
 | `find-next` | Repeat the last search forward |
 | `find-previous` | Repeat the last search backward |
 | `forward-char` | Next grapheme |
 | `forward-word` | Move to the end of the next word |
-| `goto-line` | Jump to a line by number |
-| `indent` | Indent selected lines or insert four spaces |
+| `goto-line` | Jump to a line or line:column |
+| `indent` | Indent selected lines or insert the configured number of spaces |
+| `insert-tab` | Insert a literal tab |
 | `insert-text` | Insert an argument string |
+| `join-lines` | Join this line with the next |
 | `kill-buffer` | Close a saved document in all its panes |
 | `kill-line` | Cut to end of line, or cut the line break |
 | `line-numbers` | Cycle or set off/absolute/relative |
@@ -236,10 +252,15 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `move-line-down` | Move current line down |
 | `move-line-up` | Move current line up |
 | `new-buffer` | Create an empty buffer |
-| `newline` | Insert a line break |
+| `newline-plain` | Insert a line break without indentation |
+| `newline` | Insert a line break and inherit indentation when enabled |
 | `next-error` | Visit next compiler diagnostic |
 | `next-line` | Move down |
+| `normalize-nfc` | Compose the Unicode selection, retaining selection direction |
+| `normalize-nfd` | Decompose the Unicode selection, retaining selection direction |
 | `open-directory` | Browse a directory (default is current directory) |
+| `open-line-above` | Start a new line above this one |
+| `open-line-below` | Start a new line below this one |
 | `other-window` | Focus next pane |
 | `outdent` | Remove one indent level |
 | `package-activate` | Run reviewed Scheme with explicit yes |
@@ -256,15 +277,16 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `previous-buffer` | Switch to previous buffer |
 | `previous-error` | Visit previous compiler diagnostic |
 | `previous-line` | Move up |
-| `quit` | Exit when buffers are saved |
 | `quit-window` | Return from a generated buffer or close a split |
+| `quit` | Exit when buffers are saved |
 | `redo` | Redo last edit |
-| `replace` | Replace one match (find\|replacement) |
+| `reopen-closed-file` | Reopen the last closed file at the saved position |
 | `replace-all` | Replace all matches (find\|replacement) |
-| `replace-ignore-case` | Ignore case and replace one match |
 | `replace-ignore-case-all` | Ignore case and replace all matches |
-| `replace-regex` | Enable regex and replace one match |
+| `replace-ignore-case` | Ignore case and replace one match |
 | `replace-regex-all` | Enable regex and replace all matches |
+| `replace-regex` | Enable regex and replace one match |
+| `replace` | Replace one match (find\|replacement) |
 | `restore-session` | Reopen a saved file layout |
 | `reverse-lines` | Reverse the order of lines |
 | `revert-buffer` | Reload a clean buffer from disk |
@@ -274,13 +296,11 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `save-as` | Save under a new path |
 | `save-buffer` | Save buffer (optional path) |
 | `save-session` | Remember clean files, positions and split panes |
-| `normalize-nfc` | Compose the Unicode selection, retaining selection direction |
-| `normalize-nfd` | Decompose the Unicode selection, retaining selection direction |
 | `save-settings` | Save preferences to TOML |
-| `search` | Search using current regex and case settings |
 | `search-ignore-case` | Ignore case and search |
 | `search-literal` | Disable regex and search |
 | `search-regex` | Enable regex and search |
+| `search` | Search using current regex and case settings |
 | `select-all` | Select the entire document |
 | `select-buffer` | Visit buffer by number, unique filename or path |
 | `select-line` | Select the current line |
@@ -293,12 +313,13 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `split-window-right` | Split selected pane left/right |
 | `switch-buffer` | Cycle or switch by number, unique filename or path |
 | `syntax-node-at` | Show syntax node at point |
-| `theme` | Toggle or set dark/light |
+| `theme` | Toggle the default dark/light palette or set a named palette |
 | `toggle-case-fold` | Toggle case-insensitive matching |
 | `toggle-comment` | Toggle line comments on current or selected lines |
 | `toggle-fullscreen` | Toggle fullscreen |
-| `toggle-keymap` | Switch between Emacs and desktop shortcuts |
+| `toggle-keymap` | Switch between Classic and desktop shortcuts |
 | `toggle-regex` | Toggle regular expressions for search and replacement |
+| `transpose-chars` | Swap adjacent graphemes |
 | `undo` | Undo last edit |
 | `upcase-region` | Uppercase selected text |
 | `zoom-in` | Increase font size |
@@ -307,14 +328,13 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 
 ## M-x aliases
 
-These names invoke the listed Parse commands. In particular, isearch-forward uses a submitted search and yank uses the system clipboard. Parse does not implement the full GNU Emacs command set or an Emacs Lisp runtime.
+These names invoke the listed Parse commands. In particular, isearch-forward uses a submitted search and yank uses the system clipboard.
 
 | Alias | Parse command |
 |---|---|
 | `close` | `kill-buffer` |
 | `copy` | `copy-region` |
 | `cut` | `cut-region` |
-| `dired` | `open-directory` |
 | `execute-extended-command` | `execute-command` |
 | `find` | `search` |
 | `go-to-line` | `goto-line` |

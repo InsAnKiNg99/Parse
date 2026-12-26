@@ -1,6 +1,7 @@
 #ifndef PARSE_EDITOR_H
 #define PARSE_EDITOR_H
 #include "parse/buffer.h"
+#include "parse/theme.h"
 #define PARSE_MAX_VIEWS 16
 #define PARSE_MAX_NODES (2 * PARSE_MAX_VIEWS - 1)
 typedef enum { PARSE_NUMBERS_OFF, PARSE_NUMBERS_ABSOLUTE, PARSE_NUMBERS_RELATIVE } ParseLineNumbers;
@@ -8,12 +9,14 @@ typedef struct {
     ParseBuffer *buffer;
     size_t cursor, mark, top_line, left_byte;
     bool selecting;
+    size_t goal_column, goal_point;
+    uint64_t goal_revision;
+    bool goal_set;
 } ParseView;
 typedef struct {
     int first, second, view;
     bool vertical;
 } ParseLayout;
-enum { PARSE_COLOR_COUNT = 8 };
 extern const char *const parse_color_names[PARSE_COLOR_COUNT];
 typedef struct ParseEditor ParseEditor;
 enum { PARSE_QUERY_HISTORY = 16 };
@@ -41,11 +44,14 @@ struct ParseEditor {
     ParseLayout nodes[PARSE_MAX_NODES];
     int view_count, node_count, active;
     ParseLineNumbers numbers;
-    int font_size;
+    int font_size, indent_width;
+    bool auto_indent;
     /* Zero inherits the theme. Other values store RGB plus one. */
     uint32_t colors[PARSE_COLOR_COUNT];
-    bool light, quit_requested, desktop;
-    ParseString query;
+    size_t theme;
+    bool quit_requested, desktop;
+    ParseString query, last_closed;
+    size_t closed_point;
     ParseSearch search;
     ParseString message, pending_keys, portable_settings, after_save;
     ParseVector hooks;
@@ -73,6 +79,7 @@ ParseStatus parse_editor_switch(ParseEditor *e, size_t index);
 ParseStatus parse_editor_split(ParseEditor *e, bool vertical);
 ParseStatus parse_editor_close_view(ParseEditor *e);
 ParseStatus parse_editor_replace(ParseEditor *e, size_t at, size_t len, const char *s, size_t n);
+ParseStatus parse_editor_paste(ParseEditor *e, const char *text);
 ParseStatus parse_editor_insert(ParseEditor *e, const char *text, size_t n);
 ParseStatus parse_editor_type(ParseEditor *e, const char *text, size_t n, bool join);
 ParseStatus parse_editor_delete(ParseEditor *e, bool backward);

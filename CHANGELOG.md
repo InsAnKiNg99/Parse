@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.3.0-preview.5 (incomplete)
+## 0.3.0-preview.6 (incomplete)
+
+- Preview 22 new themes alongside the original dark and light defaults. Filter `choose-theme`, press Enter to keep a palette, then `save-settings` to save it. Custom color overrides survive palette changes.
+- Edit text inside prompts with cursor movement, selections and clipboard shortcuts. Move vertically across short lines without losing the preferred column. Jump directly to a line and column.
+- Add configurable indentation, plain line breaks, opening a line above or below, joining lines, literal tabs, grapheme transposition and word counts. Pasting adopts the destination line endings.
+- Drop files onto Parse, create new files without overwriting existing paths and reopen the last closed file with Ctrl+Shift+T. Reuse open files reached through equivalent paths.
+- Use Classic and Desktop profile names. Existing keymap settings and command aliases remain supported.
+- Test palette persistence, prompt editing, clipboard operations, file safety, creation and reopening. Refresh the quickstart, keyboard reference, screenshots and manual.
+
+
+## 0.3.0-preview.6 (incomplete)
 
 - Type multiword M-x commands with Space, such as `find file` and `go to line 2`. Use Shift+Space for a literal separator or Tab to finish a command name.
 - Exercise Space input in both the desktop file navigation test and the palette smoke tests. Preserve spaces in file paths, inline arguments and pasted text.
@@ -50,7 +60,7 @@ This experimental build follows the original v0.3.0 release. The original tag an
 
 ## 0.2.0
 
-- Switch between the default Emacs bindings and desktop shortcuts with F12. Save the keymap in TOML.
+- Switch between the default Classic bindings and desktop shortcuts with F12. Save the keymap in TOML.
 - Zoom with Ctrl+Plus, Ctrl+Minus, Ctrl+0, the numeric keypad or Ctrl+wheel.
 - Browse the entire M-x palette with ranked matches, shortcuts, help, prompts and aliases. F1 lists bindings and F2 lists buffers.
 - Add word navigation, mouse selection, clipboard editing, line operations, case conversion, comments, repeated search, replacement, go-to-line, Save All and single-pane close.

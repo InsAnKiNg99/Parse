@@ -166,12 +166,13 @@ static int read_tree(Session *set, Reader *in) {
         set->active = view;
     }
     set->nodes[i] = (ParseLayout){-1, -1, view, false};
-    set->views[view] = (ParseView){b,
-                                   parse_buffer_snap(b, fields[1], false),
-                                   parse_buffer_snap(b, fields[2], false),
-                                   fields[4] < parse_buffer_line_count(b) ? fields[4] : 0,
-                                   fields[5] <= parse_buffer_size(b) ? fields[5] : 0,
-                                   fields[3] != 0};
+    set->views[view] =
+        (ParseView){.buffer = b,
+                    .cursor = parse_buffer_snap(b, fields[1], false),
+                    .mark = parse_buffer_snap(b, fields[2], false),
+                    .top_line = fields[4] < parse_buffer_line_count(b) ? fields[4] : 0,
+                    .left_byte = fields[5] <= parse_buffer_size(b) ? fields[5] : 0,
+                    .selecting = fields[3] != 0};
     return i;
 }
 /* Stage new buffers and pane metadata before changing any live editor state.

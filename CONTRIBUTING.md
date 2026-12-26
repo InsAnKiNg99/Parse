@@ -4,7 +4,7 @@ Contributions are welcome. Before starting a substantial change, open an issue t
 
 ## Development environment
 
-Parse is a C17 project built with CMake and Ninja. Follow the platform dependency and build instructions in the [README](README.md#build). The `debug`, `release`, `size` and `sanitized` CMake presets are defined in `CMakePresets.json`.
+Parse is a C17 project built with CMake and Ninja. Follow the platform dependency and build instructions in the [Parse guide](GUIDE.md#build). The `debug`, `release`, `size` and `sanitized` CMake presets are defined in `CMakePresets.json`.
 
 ## Code conventions
 

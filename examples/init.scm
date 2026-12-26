@@ -3,4 +3,4 @@
 (set-option! 'theme 'dark)
 (register-command! 'greet "Insert a greeting"
   (lambda (arg) (insert-text! (string-append "Hello " arg "!"))))
-(define-key! "C-c g" 'greet)
+(define-key! "F9" 'greet)

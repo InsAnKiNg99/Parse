@@ -7,6 +7,7 @@
 #include "parse/services.h"
 #include "parse_icon.h"
 #include "path_complete.h"
+#include "prompt_edit.h"
 #ifdef PARSE_HAVE_IBUS
 #include "ibus_x11.h"
 #endif
@@ -28,7 +29,9 @@
 typedef enum {
     PROMPT_NONE,
     PROMPT_COMMAND,
+    PROMPT_THEME,
     PROMPT_OPEN,
+    PROMPT_CREATE,
     PROMPT_SAVE,
     PROMPT_SEARCH,
     PROMPT_EVAL,
@@ -46,6 +49,7 @@ typedef struct {
     ParseIBus *im;
 #endif
     Prompt prompt;
+    PromptSelection prompt_sel;
     PathMatches paths;
     const char *hint;
     int history_index;
@@ -67,7 +71,7 @@ typedef struct {
     ParseBuffer *help, *listing, *plan;
     uint64_t return_buffer;
     ParseVector listing_ids;
-    size_t page_start, total_matches;
+    size_t page_start, total_matches, paint_theme;
     bool dragging;
     float wheel_zoom;
     size_t preedit_start, preedit_end;
@@ -86,17 +90,9 @@ typedef struct {
 #endif
 } Gui;
 static SDL_Color col(Gui *g, int which) {
-    static const SDL_Color dark[] = {
-        {23, 26, 32, 255},    {31, 36, 43, 255}, {218, 225, 235, 255}, {124, 139, 160, 255},
-        {104, 166, 220, 255}, {54, 72, 97, 255}, {236, 174, 112, 255}, {156, 203, 154, 255}};
-    static const SDL_Color light[] = {
-        {248, 249, 251, 255}, {233, 237, 242, 255}, {37, 42, 49, 255},  {100, 111, 127, 255},
-        {27, 85, 151, 255},   {194, 215, 242, 255}, {149, 61, 21, 255}, {31, 118, 75, 255}};
-    if (g->e->colors[which]) {
-        uint32_t rgb = g->e->colors[which] - 1u;
-        return (SDL_Color){(Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, 255};
-    }
-    return g->e->light ? light[which] : dark[which];
+    uint32_t rgb =
+        g->e->colors[which] ? g->e->colors[which] - 1u : parse_themes[g->paint_theme].rgb[which];
+    return (SDL_Color){(Uint8)(rgb >> 16), (Uint8)(rgb >> 8), (Uint8)rgb, 255};
 }
 static void color(Gui *g, SDL_Color c) { SDL_SetRenderDrawColor(g->renderer, c.r, c.g, c.b, c.a); }
 static void fill(Gui *g, SDL_FRect r, int c) {
@@ -492,9 +488,10 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     float status_y = r.y + r.h - g->row_h;
     fill(g, (SDL_FRect){r.x, status_y, r.w, g->row_h}, idx == e->active ? 5 : 1);
     char status[512];
-    snprintf(status, sizeof status, " %s%s   %zu:%zu   %s  UTF-8",
+    snprintf(status, sizeof status, " %s%s   %zu:%zu   %s  UTF-8  %s%s",
              parse_buffer_dirty(b) ? "* " : "", basename_parse(parse_buffer_name(b)), line + 1,
-             parse_buffer_column(b, v->cursor) + 1, parse_buffer_mode(b));
+             parse_buffer_column(b, v->cursor) + 1, parse_buffer_mode(b),
+             parse_buffer_crlf(b) ? "CRLF" : "LF", parse_buffer_generated(b) ? "  read only" : "");
     SDL_Rect status_clip = {(int)r.x, (int)status_y, (int)r.w, (int)g->row_h};
     SDL_SetRenderClipRect(g->renderer, &status_clip);
     label(g, r.x + 2, status_y, status, 2);
@@ -565,6 +562,7 @@ static const GuiCommand extra[] = {
     {"directory-move", "Move to a new destination", "Move SOURCE|DESTINATION: "},
     {"directory-rename", "Rename an entry", "Rename SOURCE|DESTINATION: "},
     {"directory-new-file", "Create an empty file", "New file path: "},
+    {"choose-theme", "Preview palettes with arrows, Enter to apply, Esc to cancel", NULL},
     {"customize", "Edit appearance and line numbers", NULL},
     {"save-settings", "Save preferences to TOML", NULL},
     {"package-plan", "Preview package dependencies", "INDEX.toml|PACKAGE: "},
@@ -648,27 +646,31 @@ static bool variable_prompt(const Gui *g) {
            (g->prompt == PROMPT_ARGUMENT && !strcmp(g->argument_command, "set-variable"));
 }
 static bool name_prompt(const Gui *g) {
-    return g->prompt == PROMPT_COMMAND || g->prompt == PROMPT_FUNCTION || variable_prompt(g);
+    return g->prompt == PROMPT_THEME || g->prompt == PROMPT_COMMAND ||
+           g->prompt == PROMPT_FUNCTION || variable_prompt(g);
 }
 static const char *trim_left(const char *s) { return s ? s + strspn(s, " \t") : ""; }
 static size_t matching_names(Gui *g, const char *filter, const char **out, size_t cap) {
     static const char *const variables[] = {
-        "theme",        "font-size",        "line-numbers",     "mode",         "keymap",
-        "search-regex", "case-fold-search", "color-background", "color-panel",  "color-foreground",
-        "color-muted",  "color-accent",     "color-selection",  "color-number", "color-string"};
+        "auto-indent",  "indent-width",     "theme",        "font-size",        "line-numbers",
+        "mode",         "keymap",           "search-regex", "case-fold-search", "color-background",
+        "color-panel",  "color-foreground", "color-muted",  "color-accent",     "color-selection",
+        "color-number", "color-string"};
     g->total_matches = 0;
     if (!cap || strpbrk(filter, " \t"))
         return 0;
     size_t n = 0, len = strlen(filter);
     size_t registered = g->e->commands.len, gui_count = SDL_arraysize(extra);
     bool vars = variable_prompt(g);
-    size_t total =
-        vars ? SDL_arraysize(variables) : registered + gui_count + SDL_arraysize(aliases);
+    size_t total = g->prompt == PROMPT_THEME ? parse_theme_count
+                   : vars                    ? SDL_arraysize(variables)
+                                             : registered + gui_count + SDL_arraysize(aliases);
     /* Keep longer commands reachable even for exact aliases like "save". */
     for (int pass = 0; pass < 4; pass++) {
         for (size_t i = 0; i < total; i++) {
             const char *name =
-                vars             ? variables[i]
+                g->prompt == PROMPT_THEME ? parse_themes[i].name
+                : vars                    ? variables[i]
                 : i < registered ? ((ParseCommand *)parse_vector_at(&g->e->commands, i))->name
                 : i < registered + gui_count ? extra[i - registered].name
                                              : aliases[i - registered - gui_count].name;
@@ -708,7 +710,7 @@ static const char *resolve_name(Gui *g, const char *name) {
     return items[0];
 }
 static bool file_prompt(Gui *g) {
-    return g->prompt == PROMPT_OPEN || g->prompt == PROMPT_SAVE ||
+    return g->prompt == PROMPT_OPEN || g->prompt == PROMPT_CREATE || g->prompt == PROMPT_SAVE ||
            (g->prompt == PROMPT_ARGUMENT && (!strcmp(g->argument_command, "restore-session") ||
                                              !strcmp(g->argument_command, "save-session") ||
                                              !strcmp(g->argument_command, "save-settings") ||
@@ -727,14 +729,15 @@ static void reset_choices(Gui *g) {
    form, Space starts its argument. Tab locks even a short alias such as "find". */
 static void command_space(Gui *g, bool literal) {
     const char *name = g->input.data;
-    bool join = !literal && !g->name_completed && g->input.len && !strpbrk(name, " \t");
+    bool join = !literal && !g->name_completed && !g->prompt_sel.point && !g->prompt_sel.anchor &&
+                g->input.len && !strpbrk(name, " \t");
     bool exact = false;
     if (join) {
         const char *resolved = resolve_name(g, name);
         exact = resolved && !SDL_strcasecmp(name, resolved);
     }
     reset_choices(g);
-    if (parse_string_append(&g->input, join ? "-" : " ", 1))
+    if (prompt_edit(&g->prompt_sel, &g->input, join ? "-" : " ", 1))
         return;
     if (exact) {
         const char *top;
@@ -791,6 +794,10 @@ static const char *prompt_name(Prompt p) {
     switch (p) {
     case PROMPT_COMMAND:
         return "M-x ";
+    case PROMPT_THEME:
+        return "Theme (Enter applies, Esc cancels): ";
+    case PROMPT_CREATE:
+        return "Create file: ";
     case PROMPT_OPEN:
         return "Find file: ";
     case PROMPT_SAVE:
@@ -851,6 +858,10 @@ static void draw(Gui *g) {
     float fw = (float)w / (float)g->scale, fh = (float)h / (float)g->scale;
     const char *items[6];
     size_t n = name_prompt(g) ? candidates(g, items, 6) : 0;
+    /* A preview never changes the stored settings, even on quit or cancellation. */
+    g->paint_theme = g->e->theme;
+    if (g->prompt == PROMPT_THEME && (size_t)g->candidate < n)
+        g->paint_theme = parse_theme_find(items[g->candidate]);
     if (file_prompt(g)) {
         while (n < 6 && g->page_start + n < g->paths.names.len) {
             items[n] = path_choice(&g->paths, g->page_start + n);
@@ -859,7 +870,10 @@ static void draw(Gui *g) {
     }
     const char *hint = g->hint;
     if (!hint && file_prompt(g) && !n)
-        hint = "Tab completes files and folders    Ctrl+Backspace goes up    Ctrl+U clears";
+        hint =
+            g->prompt == PROMPT_OPEN
+                ? "Tab completes paths    Ctrl+Backspace goes up    Ctrl+Enter creates a new file"
+                : "Tab completes paths    Ctrl+Backspace goes up    Ctrl+U clears";
     if (!hint && name_prompt(g) && !n && g->input.len && !strpbrk(g->input.data, " \t"))
         hint = "No matches";
     if (hint && !n)
@@ -882,10 +896,14 @@ static void draw(Gui *g) {
             p = "Replace with ($1 for capture, blank deletes): ";
         label(g, 4, fh - mini, p, 4);
         float x = 4 + width(g, p, strlen(p));
-        float end = position(g, g->input.data, g->input.len, g->input.len);
+        size_t pos = g->input.len - g->prompt_sel.point,
+               anchor = g->input.len - g->prompt_sel.anchor;
+        float end = position(g, g->input.data, g->input.len, pos);
         float scroll = SDL_max(0.0f, x + end + 12 - fw);
         SDL_Rect clip = {(int)x, 0, SDL_max(1, (int)(fw - x)), (int)fh};
         SDL_SetRenderClipRect(g->renderer, &clip);
+        paint_range(g, &g->input, SDL_min(pos, anchor), SDL_max(pos, anchor), x - scroll, fh - mini,
+                    0);
         label(g, x - scroll, fh - mini, g->input.data, 2);
         caret(g, x + end - scroll, fh - mini);
         SDL_SetRenderClipRect(g->renderer, NULL);
@@ -898,6 +916,10 @@ static void draw(Gui *g) {
                 !hint && (g->prompt == PROMPT_COMMAND || g->prompt == PROMPT_FUNCTION)
                     ? shortcut(g, items[i])
                     : NULL;
+            if (!hint && g->prompt == PROMPT_THEME) {
+                size_t id = parse_theme_find(items[i]);
+                binding = parse_themes[id].light ? "light" : "dark";
+            }
             if (binding) {
                 float left = fw - 12 - width(g, binding, strlen(binding));
                 if (left > 20 + width(g, items[i], strlen(items[i])))
@@ -937,6 +959,7 @@ static void draw(Gui *g) {
 }
 static void begin_prompt(Gui *g, Prompt p) {
     reset_choices(g);
+    g->prompt_sel = (PromptSelection){0};
     g->prompt = p;
     g->history_index = -1;
     parse_string_destroy(&g->draft);
@@ -970,15 +993,19 @@ static ParseStatus refresh_settings(Gui *g, size_t line) {
                      "  Font size          < %d >\n"
                      "  Theme              < %s >\n"
                      "  Regex search       < %s >\n"
-                     "  Ignore case        < %s >\n\n"
+                     "  Ignore case        < %s >\n"
+                     "  Auto indent        < %s >\n"
+                     "  Indent width       < %d >\n"
+                     "  Shortcut profile   < %s >\n\n"
                      "Up/Down selects a row. Left/Right or Enter changes it.\n"
                      "M-x set-variable color-accent #58a6ff\n"
                      "%s\n",
                      e->numbers == PARSE_NUMBERS_OFF        ? "off"
                      : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
                                                             : "absolute",
-                     e->font_size, e->light ? "light" : "dark", e->search.regex ? "on" : "off",
-                     e->search.ignore_case ? "on" : "off",
+                     e->font_size, parse_themes[e->theme].name, e->search.regex ? "on" : "off",
+                     e->search.ignore_case ? "on" : "off", e->auto_indent ? "on" : "off",
+                     e->indent_width, e->desktop ? "Desktop" : "Classic",
                      e->portable_settings.data ? "M-x save-settings saves beside Parse."
                                                : "M-x save-settings PATH writes your changes.");
     if (n < 0 || (size_t)n >= sizeof text)
@@ -1005,10 +1032,10 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
     if (!g->settings || v->buffer != g->settings)
         return false;
     size_t line = parse_buffer_line_at(v->buffer, v->cursor);
-    if (line < 2 || line > 6)
+    if (line < 2 || line > 9)
         line = 2;
     if (keycode == SDLK_UP || keycode == SDLK_DOWN) {
-        line = 2 + (line - 2 + (keycode == SDLK_UP ? 4 : 1)) % 5;
+        line = 2 + (line - 2 + (keycode == SDLK_UP ? 7 : 1)) % 8;
         v->cursor = v->mark = parse_buffer_line_start(v->buffer, line);
         v->selecting = false;
         report(g, PARSE_OK, NULL);
@@ -1021,7 +1048,9 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
     ParseEditor *e = g->e;
     ParseLineNumbers old_numbers = e->numbers;
     int old_font = e->font_size;
-    bool old_theme = e->light;
+    size_t old_theme = e->theme;
+    bool old_auto = e->auto_indent, old_desktop = e->desktop;
+    int old_indent = e->indent_width;
     bool old_regex = e->search.regex, old_case = e->search.ignore_case;
     if (line == 2)
         e->numbers = (ParseLineNumbers)(((int)e->numbers + step + 3) % 3);
@@ -1030,16 +1059,25 @@ static bool settings_key(Gui *g, SDL_Keycode keycode) {
         if (size >= 8 && size <= 48)
             e->font_size = size;
     } else if (line == 4)
-        e->light = !e->light;
+        e->theme = (e->theme + (step < 0 ? parse_theme_count - 1 : 1)) % parse_theme_count;
     else if (line == 5)
         e->search.regex = !e->search.regex;
-    else
+    else if (line == 6)
         e->search.ignore_case = !e->search.ignore_case;
+    else if (line == 7)
+        e->auto_indent = !e->auto_indent;
+    else if (line == 8)
+        e->indent_width = 1 + (e->indent_width + 7 + step) % 8;
+    else
+        e->desktop = !e->desktop;
     ParseStatus status = refresh_settings(g, line);
     if (status) {
         e->numbers = old_numbers;
         e->font_size = old_font;
-        e->light = old_theme;
+        e->theme = old_theme;
+        e->desktop = old_desktop;
+        e->auto_indent = old_auto;
+        e->indent_width = old_indent;
         e->search.regex = old_regex;
         e->search.ignore_case = old_case;
     }
@@ -1081,12 +1119,12 @@ static void help_buffer(Gui *g, const char *cmd) {
     bool keys = !strcmp(cmd, "describe-bindings");
     ParseStatus r = append_row(&s,
                                buffers ? "Buffers"
-                               : keys  ? (e->desktop ? "Desktop shortcuts" : "Emacs shortcuts")
+                               : keys  ? (e->desktop ? "Desktop shortcuts" : "Classic shortcuts")
                                        : "Commands",
                                buffers ? "Up/Down selects, Enter visits, Esc returns"
                                        : "C = Ctrl    M = Alt    S = Shift    Esc cancels");
     if (!r && keys)
-        r = append_row(&s, "M-x desktop-keymap / emacs-keymap",
+        r = append_row(&s, "M-x desktop-keymap / classic-keymap",
                        "Switch shortcuts. M-x list-commands for all commands.");
     if (!r && keys)
         r = append_row(&s, "Ctrl + Plus / Minus / 0 / Wheel", "Zoom in / out / reset / zoom");
@@ -1156,7 +1194,7 @@ static void clipboard(Gui *g, const char *cmd) {
     if (!strcmp(cmd, "paste")) {
         char *s = SDL_GetClipboardText();
         if (s && *s)
-            report(g, parse_editor_insert(g->e, s, strlen(s)), NULL);
+            report(g, parse_editor_paste(g->e, s), NULL);
         else
             report(g, PARSE_OK, "Clipboard is empty");
         SDL_free(s);
@@ -1199,7 +1237,7 @@ static const char *argument_prompt(Gui *g, const char *cmd) {
     if (!strcmp(cmd, "count-matches"))
         return "Count matches: ";
     if (!strcmp(cmd, "goto-line"))
-        return "Go to line: ";
+        return "Go to line or line:column: ";
     if (!strcmp(cmd, "select-buffer"))
         return "Buffer number or name: ";
     if (!strcmp(cmd, "insert-text"))
@@ -1254,8 +1292,23 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     }
     if (!strcmp(cmd, "cancel"))
         parse_editor_message(g->e, "");
+    if (!strcmp(cmd, "choose-theme")) {
+        if (arg && *arg)
+            report(g, parse_editor_option(g->e, "theme", arg), arg);
+        else {
+            begin_prompt(g, PROMPT_THEME);
+            g->page_start = g->e->theme - g->e->theme % 6;
+            g->candidate = (int)(g->e->theme % 6);
+        }
+        return;
+    }
     if (!strcmp(cmd, "execute-command")) {
         begin_prompt(g, PROMPT_COMMAND);
+        return;
+    }
+    bool creating = !strcmp(cmd, "create-file");
+    if (creating && (!arg || !*arg)) {
+        begin_prompt(g, PROMPT_CREATE);
         return;
     }
     if (!strcmp(cmd, "find-file") && (!arg || !*arg)) {
@@ -1269,8 +1322,8 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
     if (arg && *arg &&
-        (!strcmp(cmd, "find-file") || !strcmp(cmd, "save-as") || !strcmp(cmd, "save-buffer") ||
-         !strcmp(cmd, "open-directory"))) {
+        (creating || !strcmp(cmd, "find-file") || !strcmp(cmd, "save-as") ||
+         !strcmp(cmd, "save-buffer") || !strcmp(cmd, "open-directory"))) {
         ParseString path = {0};
         ParseStatus r = resolve_path(g, arg, &path);
         bool opening = !strcmp(cmd, "find-file") || !strcmp(cmd, "open-directory");
@@ -1282,18 +1335,18 @@ static void run(Gui *g, const char *cmd, const char *arg) {
             else
                 r = parse_editor_command(g->e, "find-file", path.data);
         } else if (!r)
-            r = parse_editor_command(g->e, "save-buffer", path.data);
+            r = parse_editor_command(g->e, creating ? "create-file" : "save-buffer", path.data);
         if (r) {
-            begin_prompt(g, opening ? PROMPT_OPEN : PROMPT_SAVE);
+            begin_prompt(g, creating ? PROMPT_CREATE : opening ? PROMPT_OPEN : PROMPT_SAVE);
             if (path.data) {
                 g->input = path;
                 path = (ParseString){0};
             } else
                 parse_string_set(&g->input, arg, strlen(arg));
-            g->hint = opening ? "Cannot open file or directory. Check the path and permissions."
-                      : r == PARSE_CONFLICT
-                          ? "File changed or already exists. Choose a new name."
-                          : "Cannot save here. Check the name and folder permissions.";
+            g->hint =
+                opening ? "Cannot open. Check the path, or use Ctrl+Enter to create a new file."
+                : r == PARSE_CONFLICT ? "File changed or already exists. Choose a new name."
+                                      : "Cannot save here. Check the name and folder permissions.";
         }
         parse_string_destroy(&path);
         return;
@@ -1367,7 +1420,8 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         ParseStatus r = parse_editor_get_option(g->e, arg, &value);
         if (!r) {
             char description[128];
-            snprintf(description, sizeof description, "%s: %s", arg, value.data);
+            snprintf(description, sizeof description, "%s: %s", arg,
+                     !strcmp(arg, "keymap") && !g->e->desktop ? "classic" : value.data);
             parse_editor_message(g->e, description);
         }
         report(g, r, NULL);
@@ -1689,8 +1743,10 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     ParseStatus r = parse_editor_command(g->e, cmd, arg);
     if (search_action(cmd))
         search_report(g, r);
+    else if (r == PARSE_NOTFOUND && !strcmp(cmd, "reopen-closed-file"))
+        parse_editor_message(g->e, "No closed file available, or the file has moved.");
     else if (r && !strcmp(cmd, "goto-line"))
-        parse_editor_message(g->e, "Enter a line number in this buffer, starting at 1.");
+        parse_editor_message(g->e, "Enter a valid line or line:column. Both start at 1.");
     else if (r && (!strcmp(cmd, "select-buffer") || !strcmp(cmd, "switch-buffer")))
         parse_editor_message(g->e,
                              "Use a buffer number, unique filename or path. F2 lists buffers.");
@@ -1728,13 +1784,14 @@ static const char *inline_file_command(Gui *g, const char **rest) {
         return NULL;
     command = canonical(g, command);
     *rest = trim_left(split + 1);
-    return !strcmp(command, "find-file") || !strcmp(command, "save-as") ||
-                   !strcmp(command, "save-buffer")
+    return !strcmp(command, "find-file") || !strcmp(command, "create-file") ||
+                   !strcmp(command, "save-as") || !strcmp(command, "save-buffer")
                ? command
                : NULL;
 }
 static void submit(Gui *g) {
     Prompt p = g->prompt;
+    g->prompt_sel = (PromptSelection){0};
     if (file_prompt(g) && g->paths.picked && path_pick(&g->paths, &g->input)) {
         g->hint = "Cannot complete path";
         return;
@@ -1743,7 +1800,11 @@ static void submit(Gui *g) {
     if (name_prompt(g) && (p != PROMPT_ARGUMENT || g->input.len)) {
         const char *items[6];
         size_t n = candidates(g, items, 6);
-        if (n && (g->input.len || g->page_start || g->candidate))
+        if (p == PROMPT_THEME && !n) {
+            g->hint = "No matching palette. Ctrl+U clears the filter.";
+            return;
+        }
+        if (n && (p == PROMPT_THEME || g->input.len || g->page_start || g->candidate))
             choice =
                 items[g->candidate >= 0 && (size_t)g->candidate < n ? (size_t)g->candidate : 0];
     }
@@ -1791,6 +1852,14 @@ static void submit(Gui *g) {
     case PROMPT_COMMAND:
         if (choice && !*arg)
             run(g, choice, NULL);
+        break;
+    case PROMPT_THEME:
+        if (choice)
+            run(g, "choose-theme", choice);
+        break;
+    case PROMPT_CREATE:
+        if (*arg)
+            run(g, "create-file", arg);
         break;
     case PROMPT_OPEN:
         if (*arg)
@@ -1860,8 +1929,65 @@ static void history_move(Gui *g, int step) {
     } else
         parse_string_destroy(&g->input);
     g->input = copy;
+    g->prompt_sel = (PromptSelection){0};
     g->history_index = index;
     g->redraw = true;
+}
+static void edit_prompt(Gui *g, const char *text, size_t len) {
+    reset_choices(g);
+    if (prompt_edit(&g->prompt_sel, &g->input, text, len))
+        g->hint = "Unable to edit the prompt";
+    g->redraw = true;
+}
+
+static bool prompt_key(Gui *g, SDL_Keycode c, bool ctrl, bool shift) {
+    PromptSelection *sel = &g->prompt_sel;
+    ParseString *input = &g->input;
+    if (c == SDLK_LEFT || c == SDLK_RIGHT || c == SDLK_HOME || c == SDLK_END) {
+        int dir = c == SDLK_LEFT ? -1 : c == SDLK_RIGHT ? 1 : c == SDLK_HOME ? -2 : 2;
+        prompt_move(sel, input, dir, ctrl, shift);
+    } else if (ctrl && c == SDLK_A) {
+        sel->point = 0;
+        sel->anchor = input->len;
+    } else if (ctrl && (c == SDLK_C || c == SDLK_X)) {
+        if (sel->point != sel->anchor) {
+            size_t a = input->len - SDL_max(sel->point, sel->anchor),
+                   z = input->len - SDL_min(sel->point, sel->anchor);
+            char keep = input->data[z];
+            input->data[z] = 0;
+            bool ok = SDL_SetClipboardText(input->data + a);
+            input->data[z] = keep;
+            if (ok && c == SDLK_X)
+                edit_prompt(g, "", 0);
+        }
+    } else if (ctrl && c == SDLK_V) {
+        char *s = SDL_GetClipboardText();
+        if (s) {
+            size_t n = strcspn(s, "\r\n");
+            if (n)
+                edit_prompt(g, s, n);
+            SDL_free(s);
+        }
+    } else if (ctrl && c == SDLK_U) {
+        reset_choices(g);
+        *sel = (PromptSelection){0};
+        parse_string_destroy(input);
+    } else if (c == SDLK_BACKSPACE || c == SDLK_DELETE) {
+        if (ctrl && c == SDLK_BACKSPACE && file_prompt(g) && !sel->point && !sel->anchor) {
+            reset_choices(g);
+            if (!input->len)
+                resolve_path(g, "", input);
+            path_parent(input);
+        } else {
+            if (sel->point == sel->anchor)
+                prompt_move(sel, input, c == SDLK_BACKSPACE ? -1 : 1, ctrl, true);
+            if (sel->point != sel->anchor)
+                edit_prompt(g, "", 0);
+        }
+    } else
+        return false;
+    g->redraw = true;
+    return true;
 }
 static void key(Gui *g, const SDL_KeyboardEvent *k) {
     g->suppress[0] = 0;
@@ -1879,7 +2005,8 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
         (ctrl && c == SDLK_G && (g->prompt != PROMPT_NONE || g->e->pending_keys.len))) {
         ParseBuffer *here = parse_editor_view(g->e)->buffer;
         if (g->prompt == PROMPT_NONE && !g->e->pending_keys.len &&
-            (here == g->help || here == g->listing)) {
+            (here == g->help || here == g->listing || here == g->settings ||
+             here == g->directory.buffer)) {
             run(g, "quit-window", NULL);
             return;
         }
@@ -1904,9 +2031,16 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
             }
         }
         if (c == SDLK_RETURN || c == SDLK_KP_ENTER) {
+            if (ctrl && g->prompt == PROMPT_OPEN)
+                g->prompt = PROMPT_CREATE;
             submit(g);
             return;
         }
+        if (!alt && prompt_key(g, c, ctrl, shift))
+            return;
+        if (c == SDLK_TAB || c == SDLK_UP || c == SDLK_DOWN || c == SDLK_PAGEUP ||
+            c == SDLK_PAGEDOWN)
+            g->prompt_sel = (PromptSelection){0};
         if (c == SDLK_SPACE && !ctrl && !alt && g->prompt == PROMPT_COMMAND) {
             command_space(g, shift);
             /* Most backends also send the corresponding text event. */
@@ -1920,7 +2054,9 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
                 ParseString path = {0};
                 if (parse_string_append(&path, suffix, strlen(suffix)))
                     return;
-                begin_prompt(g, !strcmp(cmd, "find-file") ? PROMPT_OPEN : PROMPT_SAVE);
+                begin_prompt(g, !strcmp(cmd, "create-file") ? PROMPT_CREATE
+                                : !strcmp(cmd, "find-file") ? PROMPT_OPEN
+                                                            : PROMPT_SAVE);
                 g->input = path;
             }
         }
@@ -1929,33 +2065,7 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
             file_key(g, c, shift);
             return;
         }
-        if (c == SDLK_BACKSPACE || (ctrl && (c == SDLK_V || c == SDLK_U)))
-            reset_choices(g);
-        if (ctrl && c == SDLK_BACKSPACE && file_prompt(g)) {
-            if (!g->input.len)
-                resolve_path(g, "", &g->input);
-            path_parent(&g->input);
-        } else if (ctrl && c == SDLK_V) {
-            char *value = SDL_GetClipboardText();
-            if (value) {
-                size_t len = strcspn(value, "\r\n");
-                if (parse_utf8_valid(value, len))
-                    parse_string_append(&g->input, value, len);
-                SDL_free(value);
-            }
-            g->page_start = 0;
-            g->candidate = 0;
-        } else if (ctrl && c == SDLK_U) {
-            parse_string_destroy(&g->input);
-            g->page_start = 0;
-            g->candidate = 0;
-        } else if (c == SDLK_BACKSPACE && g->input.len) {
-            g->page_start = 0;
-            size_t n = parse_utf8_last_cluster(g->input.data, g->input.len);
-            g->input.len = n;
-            g->input.data[n] = 0;
-            g->candidate = 0;
-        } else if (name_prompt(g)) {
+        if (name_prompt(g)) {
             const char *items[6];
             size_t n = candidates(g, items, 6);
             if (n && (c == SDLK_DOWN || c == SDLK_UP || c == SDLK_PAGEDOWN || c == SDLK_PAGEUP)) {
@@ -2078,6 +2188,16 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
     if (cmd) {
         ParseView *v = parse_editor_view(g->e);
         if (moving && !alt) {
+            if (!ctrl && !shift && v->selecting && v->mark != v->cursor &&
+                ((c == SDLK_LEFT && !strcmp(cmd, "backward-char")) ||
+                 (c == SDLK_RIGHT && !strcmp(cmd, "forward-char")))) {
+                v->cursor =
+                    c == SDLK_LEFT ? SDL_min(v->cursor, v->mark) : SDL_max(v->cursor, v->mark);
+                v->selecting = false;
+                v->goal_set = false;
+                g->follow = g->redraw = true;
+                return;
+            }
             if (shift && !v->selecting) {
                 v->mark = v->cursor;
                 v->selecting = true;
@@ -2098,6 +2218,10 @@ static void event(Gui *g, SDL_Event *ev) {
     }
 #endif
     switch (ev->type) {
+    case SDL_EVENT_DROP_FILE:
+        if (ev->drop.data && *ev->drop.data && g->prompt == PROMPT_NONE)
+            run(g, "find-file", ev->drop.data);
+        break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
     case SDL_EVENT_QUIT:
         run(g, "quit", NULL);
@@ -2171,8 +2295,7 @@ static void event(Gui *g, SDL_Event *ev) {
         if (g->prompt == PROMPT_COMMAND && !strcmp(ev->text.text, " ")) {
             command_space(g, false);
         } else if (g->prompt != PROMPT_NONE) {
-            reset_choices(g);
-            parse_string_append(&g->input, ev->text.text, strlen(ev->text.text));
+            edit_prompt(g, ev->text.text, strlen(ev->text.text));
             g->redraw = true;
         } else {
             Uint64 now = SDL_GetTicks();
@@ -2230,6 +2353,7 @@ static void event(Gui *g, SDL_Event *ev) {
                     break;
                 g->e->active = i;
                 ParseView *v = parse_editor_view(g->e);
+                v->goal_set = false;
                 size_t line = min_size(v->top_line + (size_t)((y - r.y) / g->row_h),
                                        parse_buffer_line_count(v->buffer) - 1),
                        p = parse_buffer_line_start(v->buffer, line),
@@ -2319,6 +2443,37 @@ static bool check_shortcuts(void) {
     EXPECT(g->prompt == PROMPT_SAVE);
     test_press(g, SDLK_ESCAPE, 0);
     test_press(g, SDLK_X, SDL_KMOD_ALT);
+    test_submit(g, "choose-theme");
+    EXPECT(g->prompt == PROMPT_THEME);
+    test_type(g, "gruv");
+    test_press(g, SDLK_DOWN, 0);
+    test_press(g, SDLK_TAB, 0);
+    EXPECT(!strcmp(g->input.data, "gruvbox-light") && !e.theme);
+    test_press(g, SDLK_ESCAPE, 0);
+    EXPECT(!e.theme);
+    run(g, "choose-theme", NULL);
+    test_submit(g, "unknownpalette");
+    EXPECT(!e.theme && g->prompt == PROMPT_THEME);
+    test_press(g, SDLK_U, SDL_KMOD_CTRL);
+    test_submit(g, "gruber");
+    EXPECT(e.theme == parse_theme_find("gruber-darker"));
+    run(g, "choose-theme", NULL);
+    test_press(g, SDLK_UP, 0);
+    test_press(g, SDLK_RETURN, 0);
+    EXPECT(e.theme == parse_theme_find("monokai"));
+    run(g, "theme", "dark");
+    EXPECT(!e.theme);
+    test_press(g, SDLK_X, SDL_KMOD_ALT);
+    if (!strcmp(SDL_GetCurrentVideoDriver(), "dummy")) {
+        test_type(g, "goto-line");
+        test_press(g, SDLK_A, SDL_KMOD_CTRL);
+        test_press(g, SDLK_C, SDL_KMOD_CTRL);
+        test_press(g, SDLK_X, SDL_KMOD_CTRL);
+        EXPECT(!g->input.len);
+        test_press(g, SDLK_V, SDL_KMOD_CTRL);
+        EXPECT(g->input.len == 9 && !strcmp(g->input.data, "goto-line"));
+        test_press(g, SDLK_U, SDL_KMOD_CTRL);
+    }
     test_press(g, SDLK_PAGEDOWN, 0);
     EXPECT(g->prompt == PROMPT_COMMAND && g->page_start == 6);
     test_submit(g, "goto-line ");
@@ -2397,6 +2552,20 @@ static bool check_shortcuts(void) {
     test_type(g, " ");
     EXPECT(!strcmp(g->input.data, "my "));
     test_press(g, SDLK_ESCAPE, 0);
+    test_press(g, SDLK_O, SDL_KMOD_CTRL);
+    test_type(g, "projec/م.txt");
+    test_press(g, SDLK_HOME, 0);
+    test_press(g, SDLK_RIGHT, SDL_KMOD_CTRL);
+    test_type(g, "t");
+    EXPECT(!strcmp(g->input.data, "project/م.txt"));
+    test_press(g, SDLK_DELETE, 0);
+    EXPECT(!strcmp(g->input.data, "projectم.txt"));
+    test_press(g, SDLK_A, SDL_KMOD_CTRL);
+    test_type(g, "a👩‍💻b");
+    test_press(g, SDLK_LEFT, 0);
+    test_press(g, SDLK_BACKSPACE, 0);
+    EXPECT(!strcmp(g->input.data, "ab"));
+    test_press(g, SDLK_ESCAPE, 0);
     MX("not-a-parse-command 2");
     EXPECT(g->prompt == PROMPT_COMMAND && g->hint);
     test_press(g, SDLK_U, SDL_KMOD_CTRL);
@@ -2420,6 +2589,9 @@ static bool check_shortcuts(void) {
     EXPECT(g->prompt == PROMPT_NONE && !g->paths.names.len && !g->hint);
     test_press(g, SDLK_O, SDL_KMOD_CTRL);
     EXPECT(g->prompt == PROMPT_OPEN);
+    test_type(g, ".");
+    test_press(g, SDLK_RETURN, SDL_KMOD_CTRL);
+    EXPECT(g->prompt == PROMPT_CREATE && g->hint && g->input.len);
     test_press(g, SDLK_ESCAPE, 0);
     ParseBuffer *original = parse_editor_view(&e)->buffer;
     MX("new-buffer");
@@ -2512,8 +2684,12 @@ static bool check_shortcuts(void) {
             EXPECT(parse_buffer_find(g->help, 0, name, strlen(name)) != SIZE_MAX);
         }
     }
+    SDL_Event drop = {.drop = {.type = SDL_EVENT_DROP_FILE, .data = "."}};
+    event(g, &drop);
+    EXPECT(g->directory.buffer && v->buffer == g->directory.buffer);
     ok = true;
 finish:
+    parse_directory_destroy(&g->directory);
     SDL_SetModState(mods);
     reset_choices(g);
     parse_vector_destroy(&g->listing_ids);
@@ -2582,8 +2758,8 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
 #endif
     if (!smoke && !e->message.len)
         parse_editor_message(
-            e, e->desktop ? "Desktop keys    F1 shortcuts    Alt+X commands    F12 Emacs keys"
-                          : "Emacs keys    F1 shortcuts    Alt+X commands    F12 desktop keys");
+            e, e->desktop ? "Desktop keys    F1 shortcuts    Alt+X commands    F12 Classic keys"
+                          : "Classic keys    F1 shortcuts    Alt+X commands    F12 desktop keys");
     g.verify_frame = smoke;
     draw(&g);
     int exit_code = 0;
@@ -2765,7 +2941,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
         }
 #endif
         ParseLineNumbers initial = e->numbers;
-        bool light = e->light;
+        size_t theme = e->theme;
         int size = e->font_size;
         size_t buffers = e->buffers.len;
         ParseBuffer *before_settings = parse_editor_view(e)->buffer;
@@ -2790,7 +2966,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
         }
         draw(&g);
         if (!g.settings || e->buffers.len != buffers + 1 || e->numbers == initial ||
-            e->font_size == size || e->light == light) {
+            e->font_size == size || e->theme == theme) {
             fprintf(stderr, "Settings interaction failed\n");
             exit_code = 1;
         }

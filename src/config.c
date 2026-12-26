@@ -27,8 +27,10 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
         return PARSE_INVALID;
     }
     ParseLineNumbers numbers = e->numbers;
-    int font = e->font_size;
-    bool light = e->light, desktop = e->desktop;
+    int font = e->font_size, indent = e->indent_width;
+    bool automatic = e->auto_indent;
+    size_t theme = e->theme;
+    bool desktop = e->desktop;
     bool regex = e->search.regex, ignore_case = e->search.ignore_case;
     uint32_t colors[PARSE_COLOR_COUNT];
     memcpy(colors, e->colors, sizeof colors);
@@ -56,6 +58,16 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
         toml_datum_t v = toml_get(editor, "line_numbers");
         if (!r && v.type != TOML_UNKNOWN)
             r = valid_string(v) ? parse_editor_option(e, "line-numbers", v.u.s) : PARSE_INVALID;
+        v = toml_get(editor, "indent_width");
+        if (v.type == TOML_INT64 && v.u.int64 >= 1 && v.u.int64 <= 8)
+            e->indent_width = (int)v.u.int64;
+        else if (v.type != TOML_UNKNOWN)
+            r = PARSE_INVALID;
+        v = toml_get(editor, "auto_indent");
+        if (v.type == TOML_BOOLEAN)
+            e->auto_indent = v.u.boolean;
+        else if (v.type != TOML_UNKNOWN)
+            r = PARSE_INVALID;
         v = toml_get(editor, "search_regex");
         if (v.type == TOML_BOOLEAN)
             e->search.regex = v.u.boolean;
@@ -85,10 +97,12 @@ ParseStatus parse_config_load(ParseEditor *e, const char *path) {
     if (r) {
         e->numbers = numbers;
         e->font_size = font;
+        e->indent_width = indent;
+        e->auto_indent = automatic;
         e->desktop = desktop;
         e->search.regex = regex;
         e->search.ignore_case = ignore_case;
-        e->light = light;
+        e->theme = theme;
         memcpy(e->colors, colors, sizeof colors);
     }
     toml_free(t);
@@ -100,17 +114,19 @@ ParseStatus parse_config_save(ParseEditor *e, const char *path) {
         path = e->portable_settings.data;
     if (!path || !*path)
         return PARSE_INVALID;
-    char s[512];
-    int n = snprintf(s, sizeof s,
-                     "[editor]\nkeymap = \"%s\"\nline_numbers = \"%s\"\nsearch_regex = "
-                     "%s\ncase_fold_search = %s\n[appearance]\nfont_size = "
-                     "%d\ntheme = \"%s\"\n",
-                     e->desktop ? "desktop" : "emacs",
-                     e->numbers == PARSE_NUMBERS_OFF        ? "off"
-                     : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
-                                                            : "absolute",
-                     e->search.regex ? "true" : "false", e->search.ignore_case ? "true" : "false",
-                     e->font_size, e->light ? "light" : "dark");
+    char s[768];
+    int n = snprintf(
+        s, sizeof s,
+        "[editor]\nkeymap = \"%s\"\nline_numbers = \"%s\"\nsearch_regex = "
+        "%s\ncase_fold_search = %s\nindent_width = %d\nauto_indent = %s\n[appearance]\nfont_size = "
+        "%d\ntheme = \"%s\"\n",
+        e->desktop ? "desktop" : "classic",
+        e->numbers == PARSE_NUMBERS_OFF        ? "off"
+        : e->numbers == PARSE_NUMBERS_RELATIVE ? "relative"
+                                               : "absolute",
+        e->search.regex ? "true" : "false", e->search.ignore_case ? "true" : "false",
+        e->indent_width, e->auto_indent ? "true" : "false", e->font_size,
+        parse_themes[e->theme].name);
     if (n < 0 || (size_t)n >= sizeof s)
         return PARSE_INVALID;
     size_t len = (size_t)n;

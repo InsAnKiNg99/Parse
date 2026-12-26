@@ -118,6 +118,9 @@ def scenario(binary, root):
     init = root / "bindings.scm"
     init.write_text("""(register-command! 'test-edit "Insert Unicode"
                           (lambda (arg) (insert-text! "café 世界")))
+(register-command! 'write-theme "Insert selected theme"
+                          (lambda (arg) (insert-text! (get-option "theme"))))
+(define-key! "F10" 'write-theme)
 (define-key! "F4" 'execute-command)
 (define-key! "F5" 'split-window-right)
 (define-key! "F6" 'test-edit)
@@ -179,6 +182,17 @@ def scenario(binary, root):
             if not saved():
                 raise RuntimeError("Opening a sibling file modified the original")
             print("M-x Space, folder and file Tab completion, goto-line and save verified on disk")
+            created = folder / "new notes.txt"
+            for step in (4, "choose theme", "Return", "gruber", "Tab", "Return",
+                         4, "create file", "Return", created.name, "Return", 10, 7,
+                         4, "kill buffer", "Return", 4, "reopen closed file", "Return", 6, 7):
+                press(step)
+                time.sleep(0.08)
+            wait_for(process, lambda: created.is_file() and
+                     created.read_bytes() == "gruber-darkercafé 世界".encode())
+            if not completed():
+                raise RuntimeError("Reopening modified a sibling file")
+            print("Theme picker, file creation and reopen at saved cursor verified on disk")
             press(8)
             if process.wait(timeout=10):
                 raise RuntimeError("Unclean shutdown")
