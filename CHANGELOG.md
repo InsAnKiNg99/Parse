@@ -6,11 +6,11 @@
 - Edit text inside prompts with cursor movement, selections and clipboard shortcuts. Move vertically across short lines without losing the preferred column. Jump directly to a line and column.
 - Add configurable indentation, plain line breaks, opening a line above or below, joining lines, literal tabs, grapheme transposition and word counts. Pasting adopts the destination line endings.
 - Drop files onto Parse, create new files without overwriting existing paths and reopen the last closed file with Ctrl+Shift+T. Reuse open files reached through equivalent paths.
+- Return to the originating document when leaving settings or the file browser with Esc.
 - Use Classic and Desktop profile names. Existing keymap settings and command aliases remain supported.
 - Test palette persistence, prompt editing, clipboard operations, file safety, creation and reopening. Refresh the quickstart, keyboard reference, screenshots and manual.
 
-
-## 0.3.0-preview.6 (incomplete)
+## 0.3.0-preview.5 (incomplete)
 
 - Type multiword M-x commands with Space, such as `find file` and `go to line 2`. Use Shift+Space for a literal separator or Tab to finish a command name.
 - Exercise Space input in both the desktop file navigation test and the palette smoke tests. Preserve spaces in file paths, inline arguments and pasted text.

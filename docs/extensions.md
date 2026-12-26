@@ -57,6 +57,8 @@ This experimental interface targets libtcc 0.9.27's two-argument relocation API.
 
 ## Inspect settings and respond to saves
 
+Set the palette with `(set-option! 'theme 'monokai)` and read the active name with `(get-option 'theme)`. See [all 24 names](../GUIDE.md#choose-a-theme). Set `indent-width` to 1–8 and `auto-indent` to `on` or `off`.
+
 `get-option` returns an integer for `font-size` and strings for `theme`, `line-numbers` and the eight `color-*` options. A color returned as `"default"` inherits the selected theme. Unknown options signal a Scheme error. The command palette also supports `M-x describe-variable color-accent`.
 
 ```scheme

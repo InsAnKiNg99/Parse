@@ -69,7 +69,7 @@ typedef struct {
     char argument_command[64];
     const char *argument_label;
     ParseBuffer *help, *listing, *plan;
-    uint64_t return_buffer;
+    uint64_t return_buffer, settings_origin, directory_origin;
     ParseVector listing_ids;
     size_t page_start, total_matches, paint_theme;
     bool dragging;
@@ -1251,6 +1251,14 @@ static const char *argument_prompt(Gui *g, const char *cmd) {
     const GuiCommand *meta = gui_command(cmd);
     return meta ? meta->prompt : NULL;
 }
+static ParseStatus browse_directory(Gui *g, const char *path) {
+    ParseBuffer *origin = parse_editor_view(g->e)->buffer;
+    uint64_t id = origin == g->directory.buffer ? g->directory_origin : parse_buffer_id(origin);
+    ParseStatus r = parse_directory_open(&g->directory, g->e, path);
+    if (!r)
+        g->directory_origin = id;
+    return r;
+}
 static void run(Gui *g, const char *cmd, const char *arg) {
     if (!cmd)
         return;
@@ -1331,7 +1339,7 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         if (!r && opening) {
             if (!strcmp(cmd, "open-directory") ||
                 (SDL_GetPathInfo(path.data, &info) && info.type == SDL_PATHTYPE_DIRECTORY))
-                r = parse_directory_open(&g->directory, g->e, path.data);
+                r = browse_directory(g, path.data);
             else
                 r = parse_editor_command(g->e, "find-file", path.data);
         } else if (!r)
@@ -1486,10 +1494,14 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     if ((!strcmp(cmd, "kill-buffer") || !strcmp(cmd, "quit-window")) &&
         parse_buffer_generated(parse_editor_view(g->e)->buffer)) {
         ParseBuffer *here = parse_editor_view(g->e)->buffer;
-        if (here == g->help || here == g->listing) {
+        uint64_t origin = here == g->settings                       ? g->settings_origin
+                          : here == g->directory.buffer             ? g->directory_origin
+                          : (here == g->help || here == g->listing) ? g->return_buffer
+                                                                    : 0;
+        if (origin) {
             for (size_t i = 0; i < g->e->buffers.len; i++) {
                 ParseBuffer *item = *(ParseBuffer **)parse_vector_at(&g->e->buffers, i);
-                if (parse_buffer_id(item) == g->return_buffer) {
+                if (parse_buffer_id(item) == origin) {
                     report(g, parse_editor_switch(g->e, i), "");
                     return;
                 }
@@ -1506,8 +1518,12 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
     if (!strcmp(cmd, "customize")) {
-        report(g, refresh_settings(g, 2),
-               "Use Up/Down to select a setting, Left/Right to change it");
+        ParseBuffer *origin = parse_editor_view(g->e)->buffer;
+        uint64_t id = origin == g->settings ? g->settings_origin : parse_buffer_id(origin);
+        ParseStatus r = refresh_settings(g, 2);
+        if (!r)
+            g->settings_origin = id;
+        report(g, r, "Use Up/Down to select a setting, Left/Right to change it");
         return;
     }
     if (!strcmp(cmd, "directory-copy") || !strcmp(cmd, "directory-move") ||
@@ -1541,13 +1557,13 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         if (!r && !strcmp(cmd, "directory-parent"))
             r = parse_string_append(&path, "/..", 3);
         if (!r)
-            r = parse_directory_open(&g->directory, g->e, path.data);
+            r = browse_directory(g, path.data);
         parse_string_destroy(&path);
         report(g, r, NULL);
         return;
     }
     if (!strcmp(cmd, "open-directory")) {
-        report(g, parse_directory_open(&g->directory, g->e, arg && *arg ? arg : "."), NULL);
+        report(g, browse_directory(g, arg && *arg ? arg : "."), NULL);
         return;
     }
     if (!strcmp(cmd, "directory-create")) {
@@ -2124,7 +2140,7 @@ static void key(Gui *g, const SDL_KeyboardEvent *k) {
                 ParseString path = {0};
                 if (!parse_string_append(&path, entry->path.data, entry->path.len)) {
                     if (entry->type == SDL_PATHTYPE_DIRECTORY)
-                        report(g, parse_directory_open(&g->directory, g->e, path.data), NULL);
+                        report(g, browse_directory(g, path.data), NULL);
                     else
                         report(g, parse_editor_new(g->e, path.data), NULL);
                 }
@@ -2684,9 +2700,19 @@ static bool check_shortcuts(void) {
             EXPECT(parse_buffer_find(g->help, 0, name, strlen(name)) != SIZE_MAX);
         }
     }
+    EXPECT(!parse_editor_switch(&e, 0));
+    ParseBuffer *origin = v->buffer;
+    run(g, "customize", NULL);
+    EXPECT(g->settings && v->buffer == g->settings);
+    test_press(g, SDLK_RIGHT, 0);
+    test_press(g, SDLK_ESCAPE, 0);
+    EXPECT(v->buffer == origin);
     SDL_Event drop = {.drop = {.type = SDL_EVENT_DROP_FILE, .data = "."}};
     event(g, &drop);
     EXPECT(g->directory.buffer && v->buffer == g->directory.buffer);
+    run(g, "directory-refresh", NULL);
+    test_press(g, SDLK_ESCAPE, 0);
+    EXPECT(v->buffer == origin);
     ok = true;
 finish:
     parse_directory_destroy(&g->directory);
@@ -2795,6 +2821,25 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
                g.frame_ok ? "passed" : "failed");
         if (!g.frame_ok || (expected && *expected && (!actual || strcmp(expected, actual))))
             exit_code = 1;
+        /* Exercise preview painting through the current backend, including the
+           page boundary and wraparound, without committing a temporary choice. */
+        size_t starting_theme = e->theme;
+        run(&g, "choose-theme", NULL);
+        for (size_t i = 0; i < parse_theme_count; ++i) {
+            draw(&g);
+            if (g.paint_theme != (starting_theme + i) % parse_theme_count ||
+                e->theme != starting_theme) {
+                fprintf(stderr, "Palette preview mismatch at %zu\n", i);
+                exit_code = 1;
+                break;
+            }
+            test_press(&g, SDLK_DOWN, 0);
+        }
+        test_press(&g, SDLK_ESCAPE, 0);
+        if (g.prompt != PROMPT_NONE || e->theme != starting_theme)
+            exit_code = 1;
+        else if (!exit_code)
+            printf("Verified %zu live theme previews and cancellation\n", parse_theme_count);
         if (parse_editor_new(e, NULL))
             exit_code = 1;
         else {
