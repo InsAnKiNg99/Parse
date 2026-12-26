@@ -183,6 +183,16 @@ int main(void) {
         CMD("toggle-comment");
         CHECK(equal(&e, "a\r\nب"));
     }
+    ParseBuffer *item = NULL, *other = NULL;
+    CHECK(!parse_editor_output(&e, &item, "one/code.c", "one", 3));
+    CHECK(!parse_editor_command(&e, "switch-buffer", "1"));
+    CHECK(!parse_editor_command(&e, "switch-buffer", "code.c") && v->buffer == item);
+    CHECK(!parse_editor_output(&e, &other, "two/code.c", "two", 3));
+    CHECK(parse_editor_command(&e, "select-buffer", "code.c") == PARSE_CONFLICT &&
+          v->buffer == other);
+    CHECK(!parse_editor_command(&e, "select-buffer", "one/code.c") && v->buffer == item);
+    CHECK(parse_editor_command(&e, "switch-buffer", "absent.txt") == PARSE_NOTFOUND &&
+          v->buffer == item);
     parse_editor_destroy(&e);
     remove("editing-test.txt");
     puts("Editing commands passed");

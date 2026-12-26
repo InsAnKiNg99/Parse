@@ -15,6 +15,15 @@
 - **Inspect commands** with `describe-function zoom-in`, `describe-key C-s` and `describe-variable keymap`. `list-commands` includes registered extensions. Use `set-variable font-size 20` to change a variable.
 - **Browse directories** with `open-directory PATH`. In a listing, Enter opens the entry, Backspace goes up and F5 refreshes. Deletion is permanent and requires explicit confirmation.
 
+## File and command completion
+
+- Open with Ctrl+O, C-x C-f or Alt+X `find-file`. From `main.c`, type `sr` and press Tab to complete `src/`. Type `gui` and Tab again, then Enter to open `gui.c`. You can also type `find-file sr` directly in the palette and press Tab.
+- Relative paths start beside the active file, inside the current directory listing, or in the working directory for scratch buffers. Absolute paths and `~/` work too. On Windows you can use backslashes or forward slashes. Enter spaces literally, without quotes.
+- Tab completes an exact directory with a trailing separator, a single match, or the common prefix. With multiple matches use Up/Down, Shift+Tab or Page Up/Page Down. Tab accepts the highlighted choice or the first row. Enter opens the explicitly selected entry or the typed path. A directory opens a listing. An unsuccessful open leaves the path editable.
+- Type a leading dot to include dotfiles. A folder with more than 4,096 matches requires a narrower prefix. Ctrl+Backspace removes the final component, Ctrl+U clears the input and Esc cancels. Save As, session paths, settings paths, compile output and new file and directory prompts support Tab too.
+- Press F2, move to a row and press Enter to visit the buffer. `switch-buffer` still cycles without an argument. `switch-buffer main.c` and `select-buffer 2` jump directly. If two files share a name, use the number or full path.
+- M-x ranks exact names before prefixes and fuzzy matches. With inline arguments use a full command or a unique prefix. For example `goto-l 42` jumps to line 42. An unknown or ambiguous inline command stays editable. Tab and arrows also work in `describe-function`, `describe-variable` and the variable name prompt of `set-variable`. Try `set-variable`, Enter, `font-s`, Tab, `18`, Enter.
+
 ## Search and replacement
 
 Open Find with Ctrl+S (Emacs) or Ctrl+F (desktop). Find starts at the cursor and wraps. F3 repeats forward and Shift+F3 repeats backward. In a pattern prompt, Up and Down browse the last 16 distinct queries in this session. Return on an empty Find prompt repeats the last search.
@@ -207,7 +216,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `eval-expression` | Evaluate trusted Scheme |
 | `expand-syntax-selection` | Select the next enclosing syntax node |
 | `execute-command` | Open the M-x palette |
-| `find-file` | Open an existing UTF-8 file |
+| `find-file` | Open a UTF-8 file or browse a directory |
 | `find-next` | Repeat the last search forward |
 | `find-previous` | Repeat the last search backward |
 | `forward-char` | Next grapheme |
@@ -246,7 +255,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `previous-error` | Visit previous compiler diagnostic |
 | `previous-line` | Move up |
 | `quit` | Exit when buffers are saved |
-| `quit-window` | Return from a help or buffer list |
+| `quit-window` | Return from a generated buffer or close a split |
 | `redo` | Redo last edit |
 | `replace` | Replace one match (find\|replacement) |
 | `replace-all` | Replace all matches (find\|replacement) |
@@ -271,7 +280,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `search-literal` | Disable regex and search |
 | `search-regex` | Enable regex and search |
 | `select-all` | Select the entire document |
-| `select-buffer` | Visit buffer by number |
+| `select-buffer` | Visit buffer by number, unique filename or path |
 | `select-line` | Select the current line |
 | `select-syntax-node` | Select current C, Python, JavaScript, JSON, Go, Rust, TOML, Lua, HTML or CSS syntax node |
 | `select-word` | Select the word under the cursor |
@@ -280,7 +289,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `sort-lines` | Sort lines by UTF-8 bytes |
 | `split-window-below` | Split selected pane top/bottom |
 | `split-window-right` | Split selected pane left/right |
-| `switch-buffer` | Cycle buffers |
+| `switch-buffer` | Cycle or switch by number, unique filename or path |
 | `syntax-node-at` | Show syntax node at point |
 | `theme` | Toggle or set dark/light |
 | `toggle-case-fold` | Toggle case-insensitive matching |
@@ -306,6 +315,7 @@ These names invoke the listed Parse commands. In particular, isearch-forward use
 | `dired` | `open-directory` |
 | `execute-extended-command` | `execute-command` |
 | `find` | `search` |
+| `go-to-line` | `goto-line` |
 | `help` | `describe-bindings` |
 | `isearch-forward` | `search` |
 | `keyboard-quit` | `cancel` |
@@ -314,11 +324,14 @@ These names invoke the listed Parse commands. In particular, isearch-forward use
 | `new-file` | `new-buffer` |
 | `next-buffer` | `switch-buffer` |
 | `open` | `find-file` |
+| `open-file` | `find-file` |
 | `replace-string` | `replace-all` |
 | `reset-zoom` | `zoom-reset` |
 | `save` | `save-buffer` |
 | `save-buffers-kill-terminal` | `quit` |
+| `save-file` | `save-buffer` |
 | `search-backward` | `find-previous` |
+| `switch-to-buffer` | `select-buffer` |
 | `text-scale-decrease` | `zoom-out` |
 | `text-scale-increase` | `zoom-in` |
 | `undo-redo` | `redo` |

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0-preview.4 (incomplete)
+
+- Complete file and folder names with Tab. Browse directories with Enter and recover failed paths without retyping. Keep long path endings visible.
+- Resolve M-x names consistently with inline arguments, retain ambiguous input, complete command help and variable names, and keep longer matches reachable after an exact alias.
+- Visit F2 buffer rows with Enter, switch by name or number, and close a split with `quit-window`.
+- Verify every command name and alias resolves. Exercise palette completion and a nested file edit on native Windows and X11 windows.
+
 ## 0.3.0-preview.3 (incomplete)
 
 - Add explicit NFC/NFD normalization, more script and font coverage and UTF-8-safe incremental syntax edits.

@@ -510,7 +510,8 @@ static ParseStatus cmd_kill(ParseEditor *e, const char *arg) {
     return PARSE_OK;
 }
 static ParseStatus cmd_next(ParseEditor *e, const char *a) {
-    (void)a;
+    if (a && *a)
+        return parse_editor_command(e, "select-buffer", a);
     for (size_t i = 0; i < e->buffers.len; i++)
         if (*(ParseBuffer **)parse_vector_at(&e->buffers, i) == buf(e))
             return parse_editor_switch(e, (i + 1) % e->buffers.len);
@@ -650,13 +651,13 @@ static ParseStatus cmd_cancel(ParseEditor *e, const char *a) {
     return PARSE_OK;
 }
 static const ParseCommand builtins[] = {
-    {"find-file", "Open an existing UTF-8 file", cmd_open},
+    {"find-file", "Open a UTF-8 file (the desktop also browses directories)", cmd_open},
     {"new-buffer", "Create an empty buffer", cmd_new},
     {"save-all", "Save changed named files, skipping unnamed buffers", cmd_save_all},
     {"save-buffer", "Save buffer (optional path)", cmd_save},
     {"revert-buffer", "Reload a clean buffer from disk", cmd_reload},
     {"kill-buffer", "Close a saved document in all its panes", cmd_kill},
-    {"switch-buffer", "Cycle buffers", cmd_next},
+    {"switch-buffer", "Cycle buffers or switch by number, filename or path", cmd_next},
     {"split-window-right", "Split selected pane left/right", cmd_right},
     {"split-window-below", "Split selected pane top/bottom", cmd_below},
     {"delete-window", "Close just the focused pane", cmd_close_window},

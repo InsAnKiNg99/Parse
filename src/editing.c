@@ -254,9 +254,30 @@ static ParseStatus change_case(ParseEditor *e, const char *arg) {
 static ParseStatus buffers(ParseEditor *e, const char *arg) {
     if (is(e, "select-buffer")) {
         size_t n;
-        if (number(arg, e->buffers.len, &n))
+        if (!number(arg, e->buffers.len, &n))
+            return parse_editor_switch(e, n);
+        if (!arg || !*arg)
             return PARSE_INVALID;
-        return parse_editor_switch(e, n);
+        size_t match = SIZE_MAX;
+        bool ambiguous = false;
+        for (size_t i = 0; i < e->buffers.len; i++) {
+            ParseBuffer *b = *(ParseBuffer **)parse_vector_at(&e->buffers, i);
+            const char *name = parse_buffer_name(b);
+            if (!strcmp(parse_buffer_path(b), arg))
+                return parse_editor_switch(e, i);
+            const char *leaf = name;
+            for (const char *p = name; *p; p++)
+                if (*p == '/' || *p == '\\')
+                    leaf = p + 1;
+            if (!strcmp(name, arg) || !strcmp(leaf, arg)) {
+                if (match != SIZE_MAX)
+                    ambiguous = true;
+                match = i;
+            }
+        }
+        return ambiguous           ? PARSE_CONFLICT
+               : match == SIZE_MAX ? PARSE_NOTFOUND
+                                   : parse_editor_switch(e, match);
     }
     for (size_t i = 0; i < e->buffers.len; i++)
         if (*(ParseBuffer **)parse_vector_at(&e->buffers, i) == parse_editor_view(e)->buffer)
@@ -516,7 +537,7 @@ static const ParseCommand commands[] = {
     {"upcase-region", "Uppercase selected text", change_case},
     {"downcase-region", "Lowercase selected text", change_case},
     {"previous-buffer", "Switch to previous buffer", buffers},
-    {"select-buffer", "Visit buffer by number", buffers}};
+    {"select-buffer", "Visit buffer by number, filename or path", buffers}};
 ParseStatus parse_editing_register(ParseEditor *e) {
     for (size_t i = 0; i < sizeof commands / sizeof *commands; i++) {
         ParseStatus r = parse_editor_register(e, &commands[i]);
