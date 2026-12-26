@@ -62,11 +62,18 @@ with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
     """)
     assert path.read_bytes() == b"a\r\nz\r\n"
     project = Path(tmp) / "outline.py"
-    project.write_bytes(b"def first():\n    pass\n\ndef second():\n    return 42\n")
-    assert run(app, project, """(execute-command 'next-definition)
-        (execute-command 'select-definition) (selection-text)""").replace("\\n", "\n") == (
-            '"def second():\n    return 42"')
+    for eol in (b"\n", b"\r\n"):
+        source = eol.join([b"def first():", b"    pass", b"", b"def second():",
+                           b"    return 42", b""])
+        project.write_bytes(source)
+        start, end = source.index(b"def second"), len(source) - len(eol)
+        # Compare the actual selection before the Windows console translates newlines.
+        selected = run(app, project, f"""(execute-command 'next-definition)
+            (execute-command 'select-definition)
+            (list (selection-range) (equal? (selection-text) (buffer-slice {start} {end})))""")
+        assert selected == f"(({start} {end}) #t)", (eol, selected)
+        assert project.read_bytes() == source
     project.write_bytes(b"def first():\n    return (42\n")
-    assert run(app,project,"(execute-command 'next-syntax-error) (point-byte)").isdigit()
+    assert run(app, project, "(execute-command 'next-syntax-error) (point-byte)") == "17"
     print("Definition navigation, structural selection and parser error checks passed")
     print("Languages, sessions, Scheme hooks and editing checks passed")
