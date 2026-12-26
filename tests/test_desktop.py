@@ -204,6 +204,51 @@ def scenario(binary, root):
                 process.wait()
 
 
+def compiler_scenario(binary, root):
+    """Use a normal toolchain PATH only after testing the self-contained app."""
+    source = root / "workspace" / "build me.c"
+    source.write_text('#include <stdio.h>\nint main(void) {\n'
+                      '    FILE *f = fopen("ran.txt", "w");\n'
+                      '    if (!f) return 1;\n    fputs("passed", f);\n'
+                      '    return fclose(f);\n}\n', encoding="ascii")
+    args = [binary, "--portable", "--software", "--init", root / "bindings.scm", source]
+    built = source.with_name("my app.exe" if os.name == "nt" else "my app")
+    marker = root / "ran.txt"
+    for command, result in (("compile buffer", built), ("run buffer", marker)):
+        frame = root / (command + ".bmp")
+        env = dict(os.environ, SDL_VIDEODRIVER="windows" if os.name == "nt" else "x11",
+                   PARSE_SMOKE_SCREENSHOT=str(frame))
+        env.pop("PARSE_CC", None)
+        env.pop("PARSE_TCC", None)
+        with subprocess.Popen(args, cwd=root, env=env) as process:
+            try:
+                wait_for(process, lambda: frame.exists() and frame.stat().st_size > 100000)
+                time.sleep(0.2)
+                press = (windows_keys if os.name == "nt" else linux_keys)(process.pid, binary)
+                keys = [4, command, "Return"]
+                if result == built:
+                    keys.extend(["my app", "Return"])
+                for key in keys:
+                    press(key)
+                    time.sleep(0.08)
+                wait_for(process, lambda: result.is_file() and result.stat().st_size > 0)
+                time.sleep(0.4)
+                if ((result == built and marker.exists()) or
+                        (result == marker and marker.read_bytes() != b"passed")):
+                    raise RuntimeError(f"Unexpected execution after {command}")
+                print(f"Desktop M-x {command} verified using {source.name}")
+                press(8)
+                if process.wait(timeout=10):
+                    raise RuntimeError("Unclean compiler test shutdown")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="Parse desktop ") as temp:
-        scenario(Path(sys.argv[1]).resolve(), Path(temp))
+        binary = Path(sys.argv[1]).resolve()
+        scenario(binary, Path(temp))
+        if "--compiler" in sys.argv[2:]:
+            compiler_scenario(binary, Path(temp))

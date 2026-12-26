@@ -15,9 +15,6 @@ typedef struct {
     ParseVector commands;
     s7_pointer invoke;
     s7_int invoke_root;
-#ifdef PARSE_HAVE_SYNTAX
-    ParseSyntax *syntax;
-#endif
 } Scheme;
 static _Thread_local ParseEditor *active;
 static s7_pointer status(s7_scheme *sc, ParseStatus r) {
@@ -130,15 +127,10 @@ static s7_pointer syntax_range(s7_scheme *sc, bool parent) {
     }
     if (!parse_syntax_supported(parse_buffer_mode(v->buffer)) || lo == parse_buffer_size(v->buffer))
         return s7_f(sc);
-    Scheme *scheme = active->scheme;
-    if (!scheme->syntax)
-        scheme->syntax = parse_syntax_create();
-    ParseSyntax *syntax = scheme->syntax;
-    if (!syntax)
-        return status(sc, PARSE_NOMEM);
+    ParseSyntax *syntax;
     ParseString type = {0};
     size_t a = 0, z = 0;
-    ParseStatus r = parse_syntax_update(syntax, v->buffer);
+    ParseStatus r = parse_editor_syntax(active, v->buffer, &syntax);
     if (!r && parent && lo == hi)
         r = parse_syntax_node(syntax, lo, &lo, &hi, &type);
     if (!r)
@@ -419,9 +411,6 @@ void parse_scheme_destroy(ParseEditor *e) {
         parse_string_destroy(&c->doc);
     }
     parse_vector_destroy(&s->commands);
-#ifdef PARSE_HAVE_SYNTAX
-    parse_syntax_destroy(s->syntax);
-#endif
     s7_gc_unprotect_at(s->sc, s->invoke_root);
     s7_free(s->sc);
     parse_free(s);

@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
     app = Path(sys.argv[1]).resolve()
     for ext, mode, source, kind in [
         ("py", "python", "def fn():\n    return 123\n", "integer"),
+        ("pyi", "python", "limit: int = 123\n", "integer"),
         ("js", "javascript", "const value = 123;\n", "number"),
         ("mjs", "javascript", "export const value = 123;\n", "number"),
         ("json", "json", '{"value":123}', "number"),
@@ -60,4 +61,12 @@ with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
         (execute-command 'save-buffer)
     """)
     assert path.read_bytes() == b"a\r\nz\r\n"
+    project = Path(tmp) / "outline.py"
+    project.write_bytes(b"def first():\n    pass\n\ndef second():\n    return 42\n")
+    assert run(app, project, """(execute-command 'next-definition)
+        (execute-command 'select-definition) (selection-text)""").replace("\\n", "\n") == (
+            '"def second():\n    return 42"')
+    project.write_bytes(b"def first():\n    return (42\n")
+    assert run(app,project,"(execute-command 'next-syntax-error) (point-byte)").isdigit()
+    print("Definition navigation, structural selection and parser error checks passed")
     print("Languages, sessions, Scheme hooks and editing checks passed")

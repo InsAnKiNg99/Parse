@@ -157,6 +157,13 @@ Mode-specific or custom bindings may override this table. A dash indicates a pre
 | `F2` | `list-buffers` | `list-buffers` |
 | `F3` | `find-next` | `find-next` |
 | `S-F3` | `find-previous` | `find-previous` |
+| `C-]` | `goto-matching-bracket` | `goto-matching-bracket` |
+| `C-S-]` | `select-bracket-pair` | `select-bracket-pair` |
+| `C-S-m` | `select-definition` | `select-definition` |
+| `F4` | `next-syntax-error` | `next-syntax-error` |
+| `S-F4` | `previous-syntax-error` | `previous-syntax-error` |
+| `F7` | `next-definition` | `next-definition` |
+| `S-F7` | `previous-definition` | `previous-definition` |
 | `F6` | `other-window` | `other-window` |
 | `F11` | `toggle-fullscreen` | `toggle-fullscreen` |
 | `F12` | `toggle-keymap` | `toggle-keymap` |
@@ -238,6 +245,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `forward-char` | Next grapheme |
 | `forward-word` | Move to the end of the next word |
 | `goto-line` | Jump to a line or line:column |
+| `goto-matching-bracket` | Jump to a matching bracket |
 | `indent` | Indent selected lines or insert the configured number of spaces |
 | `insert-tab` | Insert a literal tab |
 | `insert-text` | Insert an argument string |
@@ -254,6 +262,8 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `new-buffer` | Create an empty buffer |
 | `newline-plain` | Insert a line break without indentation |
 | `newline` | Insert a line break and inherit indentation when enabled |
+| `next-definition` | Go to the next definition or structural entry |
+| `next-syntax-error` | Go to the next parser error or missing token |
 | `next-error` | Visit next compiler diagnostic |
 | `next-line` | Move down |
 | `normalize-nfc` | Compose the Unicode selection, retaining selection direction |
@@ -275,6 +285,8 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `page-up` | Move up one page |
 | `paste` | Insert clipboard text |
 | `previous-buffer` | Switch to previous buffer |
+| `previous-definition` | Go to the previous definition or structural entry |
+| `previous-syntax-error` | Go to the previous parser error or missing token |
 | `previous-error` | Visit previous compiler diagnostic |
 | `previous-line` | Move up |
 | `quit-window` | Return from a generated buffer or close a split |
@@ -304,6 +316,8 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `select-all` | Select the entire document |
 | `select-buffer` | Visit buffer by number, unique filename or path |
 | `select-line` | Select the current line |
+| `select-bracket-pair` | Select a bracket pair with its contents |
+| `select-definition` | Select the enclosing definition or structural entry |
 | `select-syntax-node` | Select current C, Python, JavaScript, JSON, Go, Rust, TOML, Lua, HTML or CSS syntax node |
 | `select-word` | Select the word under the cursor |
 | `set-mark` | Begin selection |

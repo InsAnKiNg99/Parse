@@ -8,6 +8,7 @@ ParseStatus parse_job_start(ParseJob *j, const char *const *args) {
         return PARSE_CONFLICT;
     if (!args || !args[0])
         return PARSE_INVALID;
+    j->detail[0] = 0;
     parse_string_destroy(&j->bytes);
     j->truncated = false;
     SDL_PropertiesID props = SDL_CreateProperties();
@@ -19,10 +20,188 @@ ParseStatus parse_job_start(ParseJob *j, const char *const *args) {
     SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
     j->process = SDL_CreateProcessWithProperties(props);
     SDL_DestroyProperties(props);
-    if (!j->process)
+    if (!j->process) {
+        SDL_snprintf(j->detail, sizeof j->detail,
+                     "Cannot start %s. Check executable path and permissions. %s", args[0],
+                     SDL_GetError());
         return PARSE_IO;
+    }
     j->output = SDL_GetProcessOutput(j->process);
     return PARSE_OK;
+}
+
+static void cleanup_build(ParseJob *j) {
+    if (j->program.len)
+        SDL_RemovePath(j->program.data);
+    if (j->directory.len)
+        SDL_RemovePath(j->directory.data);
+    parse_string_destroy(&j->program);
+    parse_string_destroy(&j->directory);
+    parse_string_destroy(&j->destination);
+    j->compiling = false;
+}
+
+/* Stage beside the destination for no-replace publication. Never remove a directory
+   we did not create or recurse into files left by the compiler. */
+static ParseStatus prepare_build(ParseJob *j, const char *out) {
+    const char *base = SDL_getenv("TMPDIR");
+#ifdef _WIN32
+    base = SDL_getenv("TEMP");
+    if (!base || !*base)
+        base = SDL_getenv("TMP");
+#else
+    if (!base || !*base)
+        base = "/tmp";
+#endif
+    ParseStatus r = PARSE_OK;
+    ParseString parent = {0}, absolute = {0}, candidate = {0};
+    if (out) {
+        const char *name = strrchr(out, '/');
+#ifdef _WIN32
+        const char *back = strrchr(out, '\\');
+        if (back && (!name || back > name))
+            name = back;
+#endif
+        name = name ? name + 1 : out;
+        if (!*name)
+            return PARSE_INVALID;
+        r = parse_string_set(&j->destination, out, strlen(out));
+#ifdef _WIN32
+        if (!r && !strchr(name, '.'))
+            r = parse_string_append(&j->destination, ".exe", 4);
+#endif
+        SDL_PathInfo info;
+        if (!r && (SDL_GetPathInfo(out, &info) || SDL_GetPathInfo(j->destination.data, &info))) {
+            SDL_snprintf(j->detail, sizeof j->detail,
+                         "Output already exists. Choose a new filename.");
+            return PARSE_CONFLICT;
+        }
+        if (!r)
+            r = name == out ? parse_string_set(&parent, ".", 1)
+                            : parse_string_set(&parent, out, (size_t)(name - out));
+        base = parent.data;
+    }
+    if (!r)
+        r = parse_absolute_path(base, &absolute);
+    for (int attempt = 0; !r && attempt < 16; ++attempt) {
+        char suffix[80];
+        SDL_snprintf(suffix, sizeof suffix, "/parse-build-%llu-%d",
+                     (unsigned long long)SDL_GetTicksNS(), attempt);
+        r = parse_string_set(&candidate, absolute.data, absolute.len);
+        if (!r)
+            r = parse_string_append(&candidate, suffix, strlen(suffix));
+        if (!r)
+            r = parse_make_dir_exclusive(candidate.data);
+        if (!r) {
+            j->directory = candidate;
+            candidate = (ParseString){0};
+            r = parse_string_set(&j->program, j->directory.data, j->directory.len);
+            if (!r)
+                r = parse_string_append(&j->program, "/program.exe", 12);
+            if (r)
+                parse_string_destroy(&j->program);
+            break;
+        }
+        if (r == PARSE_CONFLICT && attempt < 15)
+            r = PARSE_OK;
+    }
+    if (r)
+        SDL_snprintf(j->detail, sizeof j->detail,
+                     "Cannot create build directory. Check %s and write permissions.",
+                     base ? base : "temporary folder");
+    parse_string_destroy(&candidate);
+    parse_string_destroy(&parent);
+    parse_string_destroy(&absolute);
+    return r;
+}
+
+/* On Windows CreateProcess also searches the current project. Only consider
+   absolute PATH entries for automatic compiler discovery. */
+static const char *compiler_path(const char *name, char *buffer, size_t size) {
+#ifdef _WIN32
+    for (const char *p = SDL_getenv("PATH"); p && *p;) {
+        const char *end = strchr(p, ';');
+        size_t n = end ? (size_t)(end - p) : strlen(p);
+        if (n >= 2 && p[0] == '"' && p[n - 1] == '"') {
+            p++;
+            n -= 2;
+        }
+        if (n >= 3 && p[1] == ':' && (p[2] == '\\' || p[2] == '/') &&
+            n + strlen(name) + 6 <= size) {
+            SDL_snprintf(buffer, size, "%.*s\\%s.exe", (int)n, p, name);
+            SDL_PathInfo info;
+            if (SDL_GetPathInfo(buffer, &info) && info.type == SDL_PATHTYPE_FILE)
+                return buffer;
+        }
+        p = end ? end + 1 : NULL;
+    }
+    return NULL;
+#else
+    (void)buffer;
+    (void)size;
+    return name;
+#endif
+}
+ParseStatus parse_job_c(ParseJob *j, const char *source, const char *out, const char *cc,
+                        const char *tcc) {
+    if (j->process)
+        return PARSE_CONFLICT;
+    j->detail[0] = 0;
+    if (!source || !*source || (out && !*out))
+        return PARSE_INVALID;
+    ParseString path = {0};
+    ParseStatus r = parse_absolute_path(source, &path);
+    SDL_PathInfo info;
+    if (r || !SDL_GetPathInfo(path.data, &info) || info.type != SDL_PATHTYPE_FILE) {
+        SDL_snprintf(j->detail, sizeof j->detail, "Cannot open C source %s. Save the file first.",
+                     source);
+        parse_string_destroy(&path);
+        return r ? r : PARSE_IO;
+    }
+    bool use_tcc = tcc && *tcc && (!out || !cc || !*cc);
+    const char *explicit_cc = use_tcc ? tcc : (cc && *cc ? cc : NULL);
+    const char *names[] = {"tcc", "cc", "gcc", "clang", NULL};
+    r = PARSE_IO;
+    bool searching = !explicit_cc;
+    for (size_t i = 0; names[i]; i++) {
+        char buf[4096];
+        const char *exe = explicit_cc ? explicit_cc : compiler_path(names[i], buf, sizeof buf);
+        if (!exe)
+            continue;
+        bool direct = !out && (explicit_cc ? use_tcc : i == 0);
+        if (!direct && !j->directory.len) {
+            r = prepare_build(j, out);
+            if (r) {
+                searching = false;
+                break;
+            }
+        }
+        const char *build[] = {exe, path.data, "-o", j->program.data, NULL};
+        const char *run[] = {exe, "-run", path.data, NULL};
+        r = parse_job_start(j, direct ? run : build);
+        if (!r) {
+            j->compiling = !direct;
+            SDL_snprintf(j->detail, sizeof j->detail, "%s with %s",
+                         direct ? "Running" : "Compiling", exe);
+            break;
+        }
+        if (r != PARSE_IO || explicit_cc) {
+            if (r == PARSE_IO)
+                SDL_snprintf(
+                    j->detail, sizeof j->detail,
+                    "Cannot start %s=%s. Use an executable path without flags or quotes. %s",
+                    use_tcc ? "PARSE_TCC" : "PARSE_CC", exe, SDL_GetError());
+            break;
+        }
+    }
+    if (searching && r == PARSE_IO)
+        SDL_snprintf(j->detail, sizeof j->detail,
+                     "No C compiler started. Install TinyCC, GCC or Clang or set PARSE_CC to its "
+                     "full path.");
+    if (r)
+        cleanup_build(j);
+    parse_string_destroy(&path);
+    return r;
 }
 
 ParseStatus parse_job_start_command(ParseJob *j, const char *command) {
@@ -105,15 +284,50 @@ bool parse_job_poll(ParseJob *j, int *exitcode) {
     if (!j->process)
         return false;
     drain(j);
-    if (!SDL_WaitProcess(j->process, false, exitcode))
+    int result = 0;
+    if (!SDL_WaitProcess(j->process, false, &result))
         return false;
     drain(j);
     SDL_DestroyProcess(j->process);
     j->process = NULL;
     j->output = NULL;
+    if (j->compiling && !result) {
+        j->compiling = false;
+        if (j->destination.len) {
+            ParseStatus r = parse_move_exclusive(j->program.data, j->destination.data);
+            if (r) {
+                SDL_snprintf(j->detail, sizeof j->detail,
+                             "Cannot save %s. Check permissions and choose a new filename.",
+                             j->destination.data);
+                result = -1;
+            } else {
+                SDL_snprintf(j->detail, sizeof j->detail, "Built %s", j->destination.data);
+                (void)parse_string_append(&j->bytes, j->detail, strlen(j->detail));
+            }
+        } else {
+            const char *args[] = {j->program.data, NULL};
+            ParseString diagnostics = j->bytes;
+            j->bytes = (ParseString){0};
+            bool truncated = j->truncated;
+            ParseStatus r = parse_job_start(j, args);
+            j->bytes = diagnostics;
+            j->truncated = truncated;
+            if (!r)
+                return false;
+            result = -1;
+        }
+        if (result) {
+            (void)parse_string_append(&j->bytes, "\n", 1);
+            (void)parse_string_append(&j->bytes, j->detail, strlen(j->detail));
+        }
+    }
+    cleanup_build(j);
+    if (exitcode)
+        *exitcode = result;
     return true;
 }
 void parse_job_cancel(ParseJob *j) {
+    j->compiling = false;
     if (j->process)
         SDL_KillProcess(j->process, true);
 }
@@ -124,6 +338,7 @@ void parse_job_destroy(ParseJob *j) {
         SDL_DestroyProcess(j->process);
     }
     parse_string_destroy(&j->bytes);
+    cleanup_build(j);
     *j = (ParseJob){0};
 }
 ParseStatus parse_job_output(ParseJob *j, ParseString *out) {

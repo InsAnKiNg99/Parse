@@ -24,8 +24,14 @@ typedef struct {
 } Emoji;
 typedef struct {
     BidiLine line, clipped;
+    /* Cached geometry owns no borrowed textures or TTF_Text pointers. */
+    BidiLine recent[48];
+    Uint64 layout_hits;
+    size_t next_line, layout_bytes;
+    int tab_width, space_width;
     char *context;
     size_t context_len, context_start;
+    BidiBase context_direction;
     Uint64 window_hits, culled;
     Uint32 attempted_fonts;
     float size;
@@ -44,6 +50,7 @@ typedef struct {
 } TextRenderer;
 
 void text_open(TextRenderer *t, float size);
+void text_set_tab_width(TextRenderer *t, int width);
 void text_detach(TextRenderer *t);
 void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size);
 void text_close(TextRenderer *t);
@@ -56,6 +63,8 @@ float text_width(TextRenderer *t, const char *str, size_t len);
 float text_position(TextRenderer *t, const char *str, size_t len, size_t offset);
 /* A borrowed layout valid until a different non-ASCII line is requested. */
 const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len);
+const BidiLine *text_window_direction(TextRenderer *t, const char *s, size_t len, const char *full,
+                                      size_t total, size_t start, BidiBase direction);
 const BidiLine *text_window(TextRenderer *t, const char *s, size_t len, const char *full,
                             size_t total, size_t start);
 void text_finish_window(TextRenderer *t);

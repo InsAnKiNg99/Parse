@@ -62,9 +62,6 @@ typedef struct {
     ParseDirectory directory;
     ParseBuffer *settings, *compilation;
     size_t diagnostic_line;
-#ifdef PARSE_HAVE_SYNTAX
-    ParseSyntax *syntax;
-#endif
     ParseString input, preedit, replacement;
     char argument_command[64];
     const char *argument_label;
@@ -73,7 +70,7 @@ typedef struct {
     ParseVector listing_ids;
     size_t page_start, total_matches, paint_theme;
     bool dragging;
-    float wheel_zoom;
+    float wheel_zoom, wheel_lines;
     size_t preedit_start, preedit_end;
     Uint64 typed_at;
     unsigned compositions, commits;
@@ -172,7 +169,13 @@ static const char *basename_parse(const char *path) {
             name = p + 1;
     return *name ? name : "*scratch*";
 }
-static void safe_display(ParseString *s) {
+static void safe_display(Gui *g, ParseString *s) {
+#ifdef PARSE_HAVE_TTF
+    if (g->text.engine)
+        return;
+#else
+    (void)g;
+#endif
     for (size_t i = 0; i < s->len; i++)
         if (s->data[i] == '\t')
             s->data[i] = ' ';
@@ -196,9 +199,15 @@ static void paint_range(Gui *g, const ParseString *s, size_t a, size_t z, float 
 #ifdef PARSE_HAVE_TTF
     const BidiLine *line = text_layout(&g->text, s->data, s->len);
     if (line) {
+        SDL_Rect bounds;
+        bool clipped =
+            SDL_RenderClipEnabled(g->renderer) && SDL_GetRenderClipRect(g->renderer, &bounds);
         for (size_t i = 0; i < line->count; i++) {
             const BidiRun *piece = &line->runs[i];
             if (piece->hidden || a >= piece->end || z <= piece->start)
+                continue;
+            if (clipped && (x + piece->x + piece->width < (float)bounds.x ||
+                            x + piece->x > (float)(bounds.x + bounds.w)))
                 continue;
             float first = text_piece_position(&g->text, s->data, piece, a);
             float last = text_piece_position(&g->text, s->data, piece, z);
@@ -272,7 +281,7 @@ static void follow_column(Gui *g, ParseView *v, size_t line, float available) {
     ParseString s = {0};
     if (parse_buffer_copy(b, at, cursor - at, &s))
         return;
-    safe_display(&s);
+    safe_display(g, &s);
     size_t cut = 0;
     float limit = available - g->char_w;
     /* Recenter in chunks instead of shifting the entire line on each keystroke. */
@@ -298,7 +307,7 @@ static bool visible_line(Gui *g, ParseView *v, SDL_FRect r, size_t line, size_t 
     }
     if (parse_buffer_copy(b, *at, visible, s))
         return false;
-    safe_display(s);
+    safe_display(g, s);
 #ifdef PARSE_HAVE_TTF
     size_t start = parse_buffer_line_start(b, line);
     const BidiLine *layout = NULL;
@@ -316,9 +325,15 @@ static bool visible_line(Gui *g, ParseView *v, SDL_FRect r, size_t line, size_t 
         ParseString paragraph = {0};
         if (base <= *at && limit >= *at + s->len &&
             !parse_buffer_copy(b, base, limit - base, &paragraph)) {
-            safe_display(&paragraph);
-            layout =
-                text_window(&g->text, s->data, s->len, paragraph.data, paragraph.len, *at - base);
+            BidiBase direction = BIDI_AUTO;
+            if (base > start) {
+                ParseString prefix = {0};
+                if (!parse_buffer_copy(b, start, min_size(end - start, 4096), &prefix))
+                    direction = bidi_first_strong(prefix.data, prefix.len);
+                parse_string_destroy(&prefix);
+            }
+            layout = text_window_direction(&g->text, s->data, s->len, paragraph.data, paragraph.len,
+                                           *at - base, direction);
         }
         parse_string_destroy(&paragraph);
     }
@@ -411,12 +426,8 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
     if (v->top_line >= parse_buffer_line_count(b))
         v->top_line = parse_buffer_line_count(b) - 1;
 #ifdef PARSE_HAVE_SYNTAX
-    bool colored = parse_syntax_supported(parse_buffer_mode(b));
-    if (colored) {
-        if (!g->syntax)
-            g->syntax = parse_syntax_create();
-        colored = g->syntax && parse_syntax_update(g->syntax, b) == PARSE_OK;
-    }
+    ParseSyntax *syntax = NULL;
+    bool colored = !parse_editor_syntax(e, b, &syntax);
     ParseVector spans;
     parse_vector_init(&spans, sizeof(ParseSyntaxSpan));
 #endif
@@ -459,7 +470,7 @@ static void draw_view(Gui *g, int idx, SDL_FRect r) {
             }
             label(g, x, y, s.data, 2);
 #ifdef PARSE_HAVE_SYNTAX
-            if (colored && !parse_syntax_spans(g->syntax, at, at + s.len, &spans)) {
+            if (colored && !parse_syntax_spans(syntax, at, at + s.len, &spans)) {
                 for (size_t k2 = 0; k2 < spans.len; k2++) {
                     ParseSyntaxSpan *span = parse_vector_at(&spans, k2);
                     size_t left = span->start - at, right = span->end - at;
@@ -563,6 +574,8 @@ static const GuiCommand extra[] = {
     {"directory-rename", "Rename an entry", "Rename SOURCE|DESTINATION: "},
     {"directory-new-file", "Create an empty file", "New file path: "},
     {"choose-theme", "Preview palettes with arrows, Enter to apply, Esc to cancel", NULL},
+    {"goto-matching-bracket", "Jump between paired brackets", NULL},
+    {"select-bracket-pair", "Select the bracket pair and contents", NULL},
     {"customize", "Edit appearance and line numbers", NULL},
     {"save-settings", "Save preferences to TOML", NULL},
     {"package-plan", "Preview package dependencies", "INDEX.toml|PACKAGE: "},
@@ -575,11 +588,6 @@ static const GuiCommand extra[] = {
     {"package-list", "List installed packages", NULL},
     {"package-update", "Update packages", NULL},
     {"package-rollback", "Restore previous package generation", NULL},
-#endif
-#ifdef PARSE_HAVE_SYNTAX
-    {"syntax-node-at", "Show syntax node at point", NULL},
-    {"select-syntax-node", "Select current syntax node", NULL},
-    {"expand-syntax-selection", "Expand selection to the enclosing syntax node", NULL},
 #endif
 };
 typedef struct {
@@ -850,6 +858,9 @@ static void draw(Gui *g) {
         SDL_StartTextInput(g->window);
     }
     font_refresh(g);
+#ifdef PARSE_HAVE_TTF
+    text_set_tab_width(&g->text, g->e->indent_width);
+#endif
     int w, h;
     if (!SDL_GetRenderOutputSize(g->renderer, &w, &h) || w <= 0 || h <= 0) {
         g->redraw = false;
@@ -975,6 +986,14 @@ static void report(Gui *g, ParseStatus r, const char *ok) {
         parse_editor_message(g->e, ok);
     g->redraw = true;
     g->follow = true;
+}
+static void job_report(Gui *g, ParseStatus r) {
+    if (r == PARSE_CONFLICT && g->job.process)
+        report(g, PARSE_OK, "A job is already running. Use M-x cancel-process to stop it.");
+    else if ((!r || r == PARSE_IO || r == PARSE_CONFLICT) && g->job.detail[0])
+        report(g, PARSE_OK, g->job.detail);
+    else
+        report(g, r, "Process started");
 }
 static void search_report(Gui *g, ParseStatus status) {
     if (status == PARSE_NOTFOUND)
@@ -1251,6 +1270,71 @@ static const char *argument_prompt(Gui *g, const char *cmd) {
     const GuiCommand *meta = gui_command(cmd);
     return meta ? meta->prompt : NULL;
 }
+static const char brackets[] = "()[]{}";
+static bool bracket_at(const ParseBuffer *b, size_t pos) {
+    return pos < parse_buffer_size(b) && strchr(brackets, parse_buffer_byte(b, pos));
+}
+/* Plain text has no language-specific comments or quoting rules. */
+static ParseStatus plain_bracket(const ParseBuffer *b, size_t pos, size_t *mate) {
+    char stack[1024];
+    size_t depth = 0;
+    bool back = strchr(")]}", parse_buffer_byte(b, pos)) != NULL;
+    for (size_t scanned = 0; scanned < 8 * 1024 * 1024; ++scanned) {
+        char c = parse_buffer_byte(b, pos);
+        const char *symbol = strchr(brackets, c);
+        if (symbol) {
+            size_t i = (size_t)(symbol - brackets);
+            if ((i % 2 != 0) == back) {
+                if (depth == sizeof stack)
+                    return PARSE_UNSUPPORTED;
+                stack[depth++] = brackets[i ^ 1u];
+            } else if (!depth || stack[--depth] != c)
+                return PARSE_NOTFOUND;
+            else if (!depth) {
+                *mate = pos;
+                return PARSE_OK;
+            }
+        }
+        if (back ? !pos : pos + 1 == parse_buffer_size(b))
+            return PARSE_NOTFOUND;
+        pos = back ? pos - 1 : pos + 1;
+    }
+    return PARSE_UNSUPPORTED;
+}
+static void bracket_command(Gui *g, bool select) {
+    ParseView *v = parse_editor_view(g->e);
+    ParseBuffer *b = v->buffer;
+    size_t pos = v->cursor, mate = 0;
+    if (!bracket_at(b, pos) && pos)
+        --pos;
+    if (!bracket_at(b, pos)) {
+        report(g, PARSE_OK, "Place the cursor on or just after a bracket.");
+        return;
+    }
+    ParseStatus r;
+#ifdef PARSE_HAVE_SYNTAX
+    if (parse_syntax_supported(parse_buffer_mode(b))) {
+        ParseSyntax *syntax;
+        r = parse_editor_syntax(g->e, b, &syntax);
+        if (!r)
+            r = parse_syntax_bracket(syntax, pos, &mate);
+    } else
+#endif
+        r = plain_bracket(b, pos, &mate);
+    if (r) {
+        if (r == PARSE_NOTFOUND)
+            report(g, PARSE_OK, "No matching bracket found");
+        else
+            report(g, r, NULL);
+        return;
+    }
+    v->goal_set = false;
+    v->selecting = select;
+    v->cursor = select ? parse_buffer_snap(b, SDL_max(pos, mate) + 1, true)
+                       : parse_buffer_snap(b, mate, false);
+    v->mark = select ? parse_buffer_snap(b, SDL_min(pos, mate), false) : v->cursor;
+    report(g, PARSE_OK, "");
+}
 static ParseStatus browse_directory(Gui *g, const char *path) {
     ParseBuffer *origin = parse_editor_view(g->e)->buffer;
     uint64_t id = origin == g->directory.buffer ? g->directory_origin : parse_buffer_id(origin);
@@ -1300,6 +1384,10 @@ static void run(Gui *g, const char *cmd, const char *arg) {
     }
     if (!strcmp(cmd, "cancel"))
         parse_editor_message(g->e, "");
+    if (!strcmp(cmd, "goto-matching-bracket") || !strcmp(cmd, "select-bracket-pair")) {
+        bracket_command(g, !strcmp(cmd, "select-bracket-pair"));
+        return;
+    }
     if (!strcmp(cmd, "choose-theme")) {
         if (arg && *arg)
             report(g, parse_editor_option(g->e, "theme", arg), arg);
@@ -1592,7 +1680,7 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         return;
     }
     if (!strcmp(cmd, "run-command") || !strcmp(cmd, "compile-project")) {
-        report(g, parse_job_start_command(&g->job, arg), "Process started");
+        job_report(g, parse_job_start_command(&g->job, arg));
         return;
     }
     bool activate = !strcmp(cmd, "package-activate");
@@ -1670,95 +1758,49 @@ static void run(Gui *g, const char *cmd, const char *arg) {
             report(g, PARSE_OK, "Source changed or unavailable. Review it before execution.");
             return;
         }
-        if (*path == '-' || *path == '@') {
-            report(g, PARSE_OK, "Use an absolute path for this filename before execution.");
+        bool compile = !strcmp(cmd, "compile-buffer");
+        const char *mode = parse_buffer_mode(b);
+        if (compile || !strcmp(mode, "c")) {
+            if (compile && (!arg || !*arg)) {
+                report(g, PARSE_OK, "Choose an output filename for compile-buffer.");
+                return;
+            }
+            ParseString out = {0};
+            if (compile && resolve_path(g, arg, &out))
+                report(g, PARSE_OK, "Cannot resolve output path. Choose a writable directory.");
+            else
+                job_report(g, parse_job_c(&g->job, path, out.data, SDL_getenv("PARSE_CC"),
+                                          SDL_getenv("PARSE_TCC")));
+            parse_string_destroy(&out);
             return;
         }
-        const char *tcc = getenv("PARSE_TCC");
-        if (!tcc || !*tcc)
-            tcc = "tcc";
-        const char *args[6] = {tcc, NULL, NULL, NULL, NULL, NULL};
-        if (!strcmp(cmd, "run-buffer")) {
-            const char *mode = parse_buffer_mode(b);
-            if (!strcmp(mode, "scheme")) {
-                run(g, "eval-buffer", NULL);
-                return;
-            }
-            if (!strcmp(mode, "python") || !strcmp(mode, "lua") || !strcmp(mode, "javascript")) {
-                args[0] = !strcmp(mode, "python") ? "python3"
-                          : !strcmp(mode, "lua")  ? "lua"
-                                                  : "node";
-                args[1] = "--";
-                args[2] = path;
-            } else if (!strcmp(mode, "shell")) {
-                args[0] = "sh";
-                args[1] = "--";
-                args[2] = path;
-            } else if (!strcmp(mode, "c")) {
-                args[1] = "-run";
-                args[2] = path;
-            } else {
-                parse_editor_message(g->e, "No runner for this mode. Use M-x mode or run-command.");
-                return;
-            }
-        } else {
-            if (!arg || !*arg) {
-                parse_editor_message(g->e, "Usage: M-x compile-buffer OUTPUT-PATH");
-                return;
-            }
-            SDL_PathInfo info;
-            if (SDL_GetPathInfo(arg, &info)) {
-                parse_editor_message(g->e, "Output path already exists");
-                return;
-            }
-            const char *cc = getenv("PARSE_CC");
-            if (cc && *cc)
-                args[0] = cc;
-            args[1] = path;
-            args[2] = "-o";
-            args[3] = arg;
-        }
-        report(g, parse_job_start(&g->job, args), "Process started");
-        return;
-    }
-#ifdef PARSE_HAVE_SYNTAX
-    if (!strcmp(cmd, "syntax-node-at") || !strcmp(cmd, "select-syntax-node") ||
-        !strcmp(cmd, "expand-syntax-selection")) {
-        ParseView *v = parse_editor_view(g->e);
-        if (!parse_syntax_supported(parse_buffer_mode(v->buffer))) {
-            parse_editor_message(g->e, "M-x mode supports syntax in c, python, javascript, json, "
-                                       "go, rust, toml, html, css and lua.");
+        if (!strcmp(mode, "scheme")) {
+            run(g, "eval-buffer", NULL);
             return;
         }
-        if (!g->syntax)
-            g->syntax = parse_syntax_create();
-        ParseString type = {0};
-        size_t a, z;
-        ParseStatus r = g->syntax ? parse_syntax_update(g->syntax, v->buffer) : PARSE_NOMEM;
-        size_t first = v->cursor, last = first;
-        if (v->selecting && !strcmp(cmd, "expand-syntax-selection")) {
-            first = min_size(v->cursor, v->mark);
-            last = SDL_max(v->cursor, v->mark);
+        const char *runner = !strcmp(mode, "python")       ? "python3"
+                             : !strcmp(mode, "lua")        ? "lua"
+                             : !strcmp(mode, "javascript") ? "node"
+                             : !strcmp(mode, "shell")      ? "sh"
+                                                           : NULL;
+        if (!runner) {
+            report(g, PARSE_OK, "No runner for this mode. Use M-x mode or run-command.");
+            return;
         }
-        if (!r)
-            r = parse_syntax_enclosing(g->syntax, first, last, &a, &z, &type);
-        if (!r) {
-            parse_editor_message(g->e, type.data);
-            if (strcmp(cmd, "syntax-node-at")) {
-                v->mark = parse_buffer_snap(v->buffer, a, false);
-                v->cursor = parse_buffer_snap(v->buffer, z, true);
-                v->selecting = true;
-            }
-        } else
-            report(g, r, NULL);
-        parse_string_destroy(&type);
+        const char *args[] = {runner, "--", path, NULL};
+        job_report(g, parse_job_start(&g->job, args));
         return;
     }
-#endif
     bool quitting = !strcmp(cmd, "quit");
     ParseStatus r = parse_editor_command(g->e, cmd, arg);
     if (search_action(cmd))
         search_report(g, r);
+    else if (r == PARSE_NOTFOUND && strstr(cmd, "syntax-error"))
+        parse_editor_message(g->e, "No parser errors in this buffer");
+    else if (r == PARSE_NOTFOUND && strstr(cmd, "definition"))
+        parse_editor_message(g->e, "No matching definition or structural entry");
+    else if (r == PARSE_UNSUPPORTED && (strstr(cmd, "syntax") || strstr(cmd, "definition")))
+        parse_editor_message(g->e, "Choose a supported mode and a file up to 8 MiB.");
     else if (r == PARSE_NOTFOUND && !strcmp(cmd, "reopen-closed-file"))
         parse_editor_message(g->e, "No closed file available, or the file has moved.");
     else if (r && !strcmp(cmd, "goto-line"))
@@ -2326,6 +2368,7 @@ static void event(Gui *g, SDL_Event *ev) {
         ParseView *v = parse_editor_view(g->e);
         float amount = ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev->wheel.y : ev->wheel.y;
         if (SDL_GetModState() & SDL_KMOD_CTRL) {
+            g->wheel_lines = 0;
             g->wheel_zoom += amount;
             int steps = (int)SDL_clamp(g->wheel_zoom, -40.0f, 40.0f);
             g->wheel_zoom -= (float)steps;
@@ -2334,7 +2377,11 @@ static void event(Gui *g, SDL_Event *ev) {
             break;
         }
         g->wheel_zoom = 0;
-        int n = (int)(amount * 3.0f);
+        g->wheel_lines = SDL_clamp(g->wheel_lines + amount * 3.0f, -1000.0f, 1000.0f);
+        int n = (int)g->wheel_lines;
+        if (!n)
+            break;
+        g->wheel_lines -= (float)n;
         if (n > 0) {
             size_t k = (size_t)n;
             v->top_line = k > v->top_line ? 0 : v->top_line - k;
@@ -2713,6 +2760,35 @@ static bool check_shortcuts(void) {
     run(g, "directory-refresh", NULL);
     test_press(g, SDLK_ESCAPE, 0);
     EXPECT(v->buffer == origin);
+    run(g, "new-buffer", NULL);
+    EXPECT(!parse_editor_insert(&e, "[例(a)]\n1\n2", 12));
+    v->cursor = 0;
+    test_press(g, SDLK_RIGHTBRACKET, SDL_KMOD_CTRL);
+    EXPECT(v->cursor == 7 && !v->selecting);
+    test_press(g, SDLK_RIGHTBRACKET, SDL_KMOD_CTRL | SDL_KMOD_SHIFT);
+    EXPECT(v->mark == 0 && v->cursor == 8 && v->selecting);
+    wheel.wheel.y = -0.125f;
+    for (int k = 0; k < 3; ++k)
+        event(g, &wheel);
+    EXPECT(v->top_line == 1);
+#ifdef PARSE_HAVE_SYNTAX
+    run(g, "new-buffer", NULL);
+    EXPECT(!parse_buffer_set_mode(v->buffer, "python"));
+    const char *sample = "def first(): pass\ndef second(): pass";
+    EXPECT(!parse_editor_insert(&e, sample, strlen(sample)));
+    test_press(g, SDLK_F7, 0);
+    EXPECT(v->cursor == 0);
+    test_press(g, SDLK_F7, 0);
+    EXPECT(v->cursor == 18);
+    test_press(g, SDLK_M, SDL_KMOD_CTRL | SDL_KMOD_SHIFT);
+    EXPECT(v->selecting && v->mark == 18 && v->cursor == strlen(sample));
+    test_press(g, SDLK_F7, SDL_KMOD_SHIFT);
+    EXPECT(!v->selecting && v->cursor == 18);
+    EXPECT(!parse_editor_replace(&e, 0, strlen(sample), "def x(: pass", 12));
+    test_press(g, SDLK_F4, 0);
+    EXPECT(e.message.data &&
+           (strstr(e.message.data, "ERROR") || strstr(e.message.data, "Missing")));
+#endif
     ok = true;
 finish:
     parse_directory_destroy(&g->directory);
@@ -3077,9 +3153,6 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     reset_choices(&g);
     parse_vector_destroy(&g.listing_ids);
     parse_directory_destroy(&g.directory);
-#ifdef PARSE_HAVE_SYNTAX
-    parse_syntax_destroy(g.syntax);
-#endif
 #ifdef PARSE_HAVE_IBUS
     parse_ibus_close(g.im);
 #endif

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1-pre.1
+
+- Improve the ten bundled grammars with more precise highlighting, definition selection, navigation and syntax error jumps. Recognize Python stubs. Share editor syntax trees with Scheme commands.
+- Discover installed C compilers, report startup failures with actionable paths, run saved files with GCC or Clang when TinyCC is unavailable and protect existing build outputs.
+- Match brackets, indent empty pairs, move and duplicate selected blocks, and align tabs with the configured indentation width.
+- Cache recent line layouts, accelerate long-line cursor movement and improve scrolling and mixed-direction text clipping.
+- Use the white P and green diamond icon on Windows, Linux and the project page.
+
 ## 0.3.0-preview.6 (incomplete)
 
 - Preview 22 new themes alongside the original dark and light defaults. Filter `choose-theme`, press Enter to keep a palette, then `save-settings` to save it. Custom color overrides survive palette changes.

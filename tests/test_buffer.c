@@ -131,6 +131,35 @@ int main(void) {
     parse_buffer_destroy(b);
     CHECK(parse_marker_position(left) == SIZE_MAX);
     parse_marker_destroy(left);
+    b = parse_buffer_create();
+    CHECK(b);
+    const char clusters[] = "👩‍💻e\xcc\x81🇵🇰";
+    for (size_t i = 0; i < 400; i++)
+        CHECK(!parse_string_append(&s, clusters, sizeof clusters - 1));
+    CHECK(!parse_buffer_replace(b, 0, 0, s.data, s.len));
+    parse_alloc_fail_after(0);
+    CHECK(parse_buffer_column(b, s.len) == 1200);
+    parse_alloc_fail_after(SIZE_MAX);
+    size_t pos = s.len;
+    for (size_t i = 1200; i; i--) {
+        CHECK(parse_buffer_column(b, pos) == i);
+        size_t prev = parse_buffer_prev(b, pos);
+        CHECK(parse_buffer_next(b, prev) == pos);
+        CHECK(parse_buffer_snap(b, prev + 1, false) == prev);
+        pos = prev;
+    }
+    CHECK(pos == 0);
+    size_t at = 128 * (sizeof clusters - 1);
+    CHECK(!parse_buffer_replace(b, at, 0, "\xcc\x81", 2));
+    CHECK(parse_buffer_column(b, s.len + 2) == 1200);
+    CHECK(parse_buffer_snap(b, at, true) == at + 2);
+    CHECK(!parse_buffer_replace(b, at + 2, 0, "\r\n", 2));
+    CHECK(parse_buffer_prev(b, at + 4) == at + 2);
+    CHECK(parse_buffer_column(b, s.len + 4) == 816);
+    CHECK(!parse_buffer_undo(b, NULL) && parse_buffer_column(b, s.len + 2) == 1200);
+    CHECK(!parse_buffer_undo(b, NULL) && parse_buffer_column(b, s.len) == 1200);
+    parse_string_destroy(&s);
+    parse_buffer_destroy(b);
     puts("buffer randomized and Unicode tests passed");
     return 0;
 }

@@ -26,6 +26,37 @@ int main(void) {
     text_reset(&t, renderer, 18);
     CHECK(t.engine);
     SDL_Color white = {255, 255, 255, 255};
+    const char *tabs = " \t\tX";
+    CHECK(t.space_width > 0);
+    CHECK(text_position(&t, tabs, 4, 2) == (float)t.space_width * 4);
+    CHECK(text_position(&t, tabs, 4, 3) == (float)t.space_width * 8);
+    CHECK(text_draw(&t, tabs, white, 0, 0));
+    text_set_tab_width(&t, 2);
+    CHECK(text_position(&t, tabs, 4, 2) == (float)t.space_width * 2);
+    CHECK(text_position(&t, tabs, 4, 3) == (float)t.space_width * 4);
+    text_set_tab_width(&t, 4);
+    const char *isolate = "\xe2\x81\xa7שלום\xe2\x81\xa9 abc";
+    CHECK(bidi_first_strong(isolate, strlen(isolate)) == BIDI_LEFT);
+    CHECK(bidi_first_strong(" 12 اردو", strlen(" 12 اردو")) == BIDI_RIGHT);
+    CHECK(bidi_first_strong("\xf0\x9f", 2) == BIDI_AUTO);
+    const char *numbers = "123 abc";
+    const BidiLine *forced = text_window_direction(&t, numbers, 7, numbers, 7, 0, BIDI_RIGHT);
+    CHECK(forced && forced->rtl &&
+          text_position(&t, numbers, 7, 0) > text_position(&t, numbers, 7, 4));
+    CHECK(!text_window_direction(&t, numbers, 7, numbers, 7, 0, BIDI_LEFT));
+    text_finish_window(&t);
+    char sample[64];
+    for (int i = 0; i < 32; ++i) {
+        snprintf(sample, sizeof sample, "%d\tאב  اردو", i);
+        CHECK(text_layout(&t, sample, strlen(sample)));
+    }
+    Uint64 reused = t.layout_hits;
+    for (int i = 0; i < 32; ++i) {
+        snprintf(sample, sizeof sample, "%d\tאב  اردو", i);
+        CHECK(text_draw(&t, sample, white, 0, 0));
+    }
+    CHECK(t.layout_hits >= reused + 31);
+    CHECK(t.layout_bytes && t.layout_bytes <= 256 * 1024);
     const char *rtl = "پاکستان";
     size_t n = strlen(rtl);
     TextRun *run = text_run(&t, rtl, n);
@@ -173,7 +204,7 @@ int main(void) {
     }
     text_reset(&t, renderer, 28);
     CHECK(t.engine && !t.bytes && !t.bitmap_bytes && !t.emoji[0].texture);
-    CHECK(!t.context && !t.clipped.runs && !t.windowed);
+    CHECK(!t.context && !t.clipped.runs && !t.windowed && !t.layout_bytes);
     CHECK(TTF_GetFontHeight(t.primary) > height);
     CHECK(text_draw(&t, rtl, white, 0, 0));
     SDL_RenderPresent(renderer);

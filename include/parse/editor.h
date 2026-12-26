@@ -56,6 +56,7 @@ struct ParseEditor {
     ParseString message, pending_keys, portable_settings, after_save;
     ParseVector hooks;
     bool running_after_save;
+    struct ParseSyntaxCache *syntax_cache;
     void *scheme;
     void *user_data;
     void *native_runtime;

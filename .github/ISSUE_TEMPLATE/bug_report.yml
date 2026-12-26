@@ -10,7 +10,7 @@ body:
     attributes:
       label: Parse version
       description: Include the release tag or commit if known.
-      placeholder: "0.3.0-preview.2"
+      placeholder: "0.3.1-pre.1"
     validations:
       required: true
   - type: dropdown

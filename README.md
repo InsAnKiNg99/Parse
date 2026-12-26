@@ -4,7 +4,7 @@
 
 Parse is a lightweight, native code editor for **Windows and Linux**. Press **Alt+X** and type what you want to do, from `find file` to `split window right`. When you find yourself repeating the same edit, turn it into a command with a few lines of Scheme.
 
-[**Download for Windows**](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.6/parse-windows-x86_64-portable.zip) · [**Download for Linux**](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.6/parse-linux-x86_64.tar.gz) · [Quickstart](#quickstart) · [Keyboard guide](docs/shortcuts.md) · [Build from source](GUIDE.md#build)
+[**Download for Windows**](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.1-pre.1/parse-windows-x86_64-portable.zip) · [**Download for Linux**](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.1-pre.1/parse-linux-x86_64.tar.gz) · [Quickstart](#quickstart) · [Keyboard guide](docs/shortcuts.md) · [Build from source](GUIDE.md#build)
 
 ![Parse splits a Lua script and a TOML file into panes, finds text, expands a syntax selection, zooms and switches themes](docs/parse-demo.gif)
 
@@ -16,6 +16,9 @@ Parse is a lightweight, native code editor for **Windows and Linux**. Press **Al
 |---|---|
 | `Ctrl+O`, type part of a folder, `Tab` | Complete a path from your current file. Press Enter to open it or Ctrl+Enter to create a file. |
 | `Alt+X` → `split window right` | Keep the code and its test side by side. Switch panes with F6. |
+| `F7` or `Shift+F7` | Jump between definitions in the current file. Use Ctrl+Shift+M to select the enclosing definition. |
+| `F4` or `Shift+F4` | Visit syntax problems while you type, including missing tokens. |
+| `Alt+X` → `run buffer` | Run saved C code using an installed TinyCC, GCC or Clang. [Compiler setup](GUIDE.md#running-c). |
 | `Alt+X` → `expand syntax selection` | Grow your selection from an expression to the surrounding block with Tree-sitter. |
 | `Ctrl+Shift+H`, then `Alt+R` | Replace a regex across a file. Undo the entire change in one step. |
 | `Alt+X` → `save session` | Save your files first, then keep the pane layout and cursor positions for tomorrow. |
@@ -24,15 +27,15 @@ Watch the [18-second demo](docs/parse-demo.gif) or explore the [sample project](
 
 ## Quickstart
 
-**0.3.0 Preview 6 is experimental.** Extract it to a fresh, writable folder and keep backups. [Release notes](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.6) · [Verify signatures](docs/verification.md) · [Known limitations](docs/status.md)
+**0.3.1 Prerelease 1 is experimental.** Extract it to a fresh, writable folder and keep backups. [Release notes](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.1-pre.1) · [Verify signatures](docs/verification.md) · [Known limitations](docs/status.md)
 
 ### Windows x86-64
 
-Extract the [portable ZIP](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.6/parse-windows-x86_64-portable.zip) and open `Parse\Parse.cmd`. Or run this in PowerShell to try it in a new temporary folder.
+Extract the [portable ZIP](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.1-pre.1/parse-windows-x86_64-portable.zip) and open `Parse\Parse.cmd`. Or run this in PowerShell to try it in a new temporary folder.
 
 ```powershell
 $dir = Join-Path $env:TEMP ("Parse-" + [guid]::NewGuid())
-$url = "https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.6/parse-windows-x86_64-portable.zip"
+$url = "https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.1-pre.1/parse-windows-x86_64-portable.zip"
 Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$dir.zip" -ErrorAction Stop
 Expand-Archive -LiteralPath "$dir.zip" -DestinationPath $dir -ErrorAction Stop
 & "$dir\Parse\Parse.cmd"
@@ -45,7 +48,7 @@ Run in a desktop terminal. The first command installs the runtime libraries and 
 ```sh
 sudo apt install -y ca-certificates curl libsdl3-0 libsdl3-ttf0 libfribidi0 libpcre2-8-0 libx11-6 libibus-1.0-5 libarchive13t64 libsodium23 libcurl4t64 fonts-dejavu-core &&
 dir=$(mktemp -d) && cd "$dir" &&
-curl -fL -o parse.tar.gz https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.6/parse-linux-x86_64.tar.gz &&
+curl -fL -o parse.tar.gz https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.1-pre.1/parse-linux-x86_64.tar.gz &&
 tar -xzf parse.tar.gz && ./bin/parse --portable
 ```
 

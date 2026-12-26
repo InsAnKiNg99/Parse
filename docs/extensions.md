@@ -11,7 +11,11 @@
 
 The interpreter and registered callbacks live on the main thread; always treat configuration and scripts as trusted code. There is no permission sandbox. Script evaluation can block the UI.
 
-## Selection and syntax APIs in 0.3.0 Preview 3
+## Selection and syntax APIs
+
+Scheme commands share the active editor's syntax tree with highlighting. Use `(execute-command 'select-definition)` followed by `(selection-text)` to read the enclosing declaration. The commands `next-definition`, `previous-definition`, `next-syntax-error`, `previous-syntax-error`, `syntax-node-at`, `select-syntax-node` and `expand-syntax-selection` also work through `execute-command` in builds with Tree-sitter.
+
+To improve a language, update its `Grammar` entry in `src/syntax.c`. Pair its highlight captures with the structural nodes in `TARGETS`. The shared query includes parser errors and missing tokens automatically. Add fixtures to `tests/test_syntax.c` that check highlighting, navigation and recovery after edits. Verify file detection and Scheme behavior in `tests/test_languages_cli.py`.
 
 | Scheme call | Result or effect |
 |---|---|

@@ -1,4 +1,7 @@
 #include "parse/editor.h"
+#ifdef PARSE_HAVE_SYNTAX
+#include "parse/syntax.h"
+#endif
 #include "utf8proc.h"
 #include <stdlib.h>
 #include <string.h>
@@ -142,14 +145,41 @@ static ParseStatus break_line(ParseEditor *e, const char *arg) {
     if (e->auto_indent && !is(e, "newline-plain"))
         while (indent < limit && horizontal(parse_buffer_byte(b, indent)))
             indent++;
+    bool extra = false, pair = false;
+#ifdef PARSE_HAVE_SYNTAX
+    if (e->auto_indent && !above && !is(e, "newline-plain") && limit > indent &&
+        parse_syntax_supported(parse_buffer_mode(b))) {
+        size_t end = limit;
+        while (end > indent && horizontal(parse_buffer_byte(b, end - 1)))
+            --end;
+        char last = parse_buffer_byte(b, end - 1);
+        ParseSyntax *syntax;
+        if ((strchr("({[:>", last) || !strcmp(parse_buffer_mode(b), "lua")) &&
+            !parse_editor_syntax(e, b, &syntax) && parse_syntax_indent(syntax, end)) {
+            extra = true;
+            size_t match;
+            pair = !below && (!v->selecting || v->cursor == v->mark) && end == pos && pos < z &&
+                   strchr("({[", last) && !parse_syntax_bracket(syntax, end - 1, &match) &&
+                   match == pos;
+        }
+    }
+#endif
     ParseString spaces = {0}, text = {0};
     ParseStatus r = parse_buffer_copy(b, a, indent - a, &spaces);
     if (!r && !above)
         r = parse_string_append(&text, nl, n);
     if (!r)
         r = parse_string_append(&text, spaces.data, spaces.len);
-    if (!r && above)
+    if (!r && extra) {
+        bool tabs = spaces.len && spaces.data[spaces.len - 1] == '\t';
+        r = parse_string_append(&text, tabs ? "\t" : "        ",
+                                tabs ? 1 : (size_t)e->indent_width);
+    }
+    size_t inner = text.len;
+    if (!r && (above || pair))
         r = parse_string_append(&text, nl, n);
+    if (!r && pair)
+        r = parse_string_append(&text, spaces.data, spaces.len);
     if (!r && (above || below)) {
         size_t at = above ? a : z;
         r = parse_editor_replace(e, at, 0, text.data, text.len);
@@ -157,8 +187,11 @@ static ParseStatus break_line(ParseEditor *e, const char *arg) {
             v->cursor = at + (above ? spaces.len : text.len);
             v->selecting = false;
         }
-    } else if (!r)
+    } else if (!r) {
         r = parse_editor_insert(e, text.data, text.len);
+        if (!r && pair)
+            v->cursor = v->mark = pos + inner;
+    }
     parse_string_destroy(&spaces);
     parse_string_destroy(&text);
     return r;
@@ -238,19 +271,51 @@ static ParseStatus count_words(ParseEditor *e, const char *arg) {
     return PARSE_OK;
 }
 
+/* A selection ending at column zero excludes the following line. */
+typedef struct {
+    size_t first, last, lo, hi;
+    bool active, backwards;
+} LineBlock;
+static LineBlock line_block(const ParseView *v) {
+    bool active = v->selecting && v->mark != v->cursor;
+    bool backwards = active && v->cursor < v->mark;
+    size_t lo = active && !backwards ? v->mark : v->cursor;
+    size_t hi = backwards ? v->mark : v->cursor;
+    return (LineBlock){parse_buffer_line_at(v->buffer, lo),
+                       parse_buffer_line_at(v->buffer, active ? hi - 1 : hi),
+                       lo,
+                       hi,
+                       active,
+                       backwards};
+}
+static void set_region(ParseView *v, size_t lo, size_t hi, bool backwards) {
+    v->selecting = lo != hi;
+    v->cursor = backwards ? lo : hi;
+    v->mark = backwards ? hi : lo;
+}
+static void relocate_block(ParseView *v, LineBlock block, size_t old, size_t dest, size_t last) {
+    size_t lo = dest + (block.lo - old), hi = dest + (block.hi - old);
+    /* A selected line break may change length, or disappear at EOF. */
+    size_t end = parse_buffer_line_end(v->buffer, last);
+    if (hi > end)
+        hi = parse_buffer_line_start(v->buffer, last + 1);
+    set_region(v, parse_buffer_snap(v->buffer, lo, false), parse_buffer_snap(v->buffer, hi, true),
+               block.backwards);
+}
 static ParseStatus line_edit(ParseEditor *e, const char *arg) {
     (void)arg;
     ParseView *v = parse_editor_view(e);
     ParseBuffer *b = v->buffer;
-    size_t line = parse_buffer_line_at(b, v->cursor), a = parse_buffer_line_start(b, line),
-           z = parse_buffer_line_end(b, line), next = parse_buffer_line_start(b, line + 1);
+    LineBlock block = line_block(v);
+    size_t a = parse_buffer_line_start(b, block.first), z = parse_buffer_line_end(b, block.last),
+           next = parse_buffer_line_start(b, block.last + 1);
     const char *nl = parse_buffer_crlf(b) ? "\r\n" : "\n";
     size_t indent = (size_t)e->indent_width;
     if (is(e, "insert-tab"))
         return parse_editor_insert(e, "\t", 1);
     if (is(e, "delete-line")) {
-        if (next == z && line)
-            a = parse_buffer_line_end(b, line - 1);
+        if (next == z && block.first)
+            a = parse_buffer_line_end(b, block.first - 1);
         ParseStatus r = parse_editor_replace(e, a, next - a, "", 0);
         if (!r) {
             v->selecting = false;
@@ -259,31 +324,29 @@ static ParseStatus line_edit(ParseEditor *e, const char *arg) {
         return r;
     }
     if (is(e, "duplicate-line")) {
-        ParseString text = {0};
-        ParseStatus r = parse_string_append(&text, nl, strlen(nl));
-        for (size_t i = a; !r && i < z; i++) {
-            char c = parse_buffer_byte(b, i);
-            r = parse_string_append(&text, &c, 1);
-        }
-        size_t col = v->cursor - a;
+        ParseString text = {0}, source = {0};
+        ParseStatus r = parse_buffer_copy(b, a, z - a, &source);
+        if (!r)
+            r = parse_string_append(&text, nl, strlen(nl));
+        if (!r)
+            r = parse_string_append(&text, source.data, source.len);
         if (!r)
             r = parse_editor_replace(e, z, 0, text.data, text.len);
-        if (!r) {
-            v->cursor = z + strlen(nl) + col;
-            v->selecting = false;
-        }
+        if (!r)
+            relocate_block(v, block, a, z + strlen(nl),
+                           block.last + 1 + (block.last - block.first));
         parse_string_destroy(&text);
+        parse_string_destroy(&source);
         return r;
     }
     bool out = is(e, "outdent");
-    if (!out && (!v->selecting || v->mark == v->cursor))
-        return parse_editor_insert(e, "        ", indent);
-    bool selected = v->selecting && v->mark != v->cursor;
-    if (selected) {
-        size_t lo = v->cursor < v->mark ? v->cursor : v->mark,
-               hi = v->cursor > v->mark ? v->cursor : v->mark;
-        a = parse_buffer_line_start(b, parse_buffer_line_at(b, lo));
-        next = parse_buffer_line_start(b, parse_buffer_line_at(b, hi - 1) + 1);
+    if (!out && !block.active) {
+        /* A literal tab resets the next stop. Count whole graphemes after it. */
+        size_t start = v->cursor;
+        while (start > a && parse_buffer_byte(b, start - 1) != '\t')
+            --start;
+        size_t col = parse_buffer_column(b, v->cursor) - parse_buffer_column(b, start);
+        return parse_editor_insert(e, "        ", indent - col % indent);
     }
     ParseString result = {0};
     ParseStatus r = PARSE_OK;
@@ -305,10 +368,8 @@ static ParseStatus line_edit(ParseEditor *e, const char *arg) {
     size_t old = v->cursor;
     if (!r && (!out || result.len != next - a)) {
         r = parse_editor_replace(e, a, next - a, result.data, result.len);
-        if (!r && selected) {
-            v->mark = a;
-            v->cursor = a + result.len;
-            v->selecting = true;
+        if (!r && block.active) {
+            set_region(v, a, a + result.len, block.backwards);
         } else if (!r) {
             size_t removed = next - a - result.len;
             v->cursor = old > a + removed ? old - removed : a;
@@ -421,14 +482,14 @@ static ParseStatus move_line(ParseEditor *e, const char *arg) {
     (void)arg;
     ParseView *v = parse_editor_view(e);
     ParseBuffer *b = v->buffer;
-    size_t line = parse_buffer_line_at(b, v->cursor);
+    LineBlock block = line_block(v);
     bool up = is(e, "move-line-up");
-    if ((up && !line) || (!up && line + 1 == parse_buffer_line_count(b)))
+    if ((up && !block.first) || (!up && block.last + 1 == parse_buffer_line_count(b)))
         return PARSE_OK;
-    size_t i = up ? line - 1 : line, a = parse_buffer_line_start(b, i),
-           m = parse_buffer_line_end(b, i), n = parse_buffer_line_start(b, i + 1),
-           z = parse_buffer_line_end(b, i + 1);
-    size_t col = v->cursor - (up ? n : a);
+    size_t boundary = up ? block.first : block.last + 1;
+    size_t a = parse_buffer_line_start(b, up ? block.first - 1 : block.first),
+           m = parse_buffer_line_end(b, boundary - 1), n = parse_buffer_line_start(b, boundary),
+           z = parse_buffer_line_end(b, up ? block.last : block.last + 1);
     ParseString src = {0}, result = {0};
     ParseStatus r = parse_buffer_copy(b, a, z - a, &src);
     if (!r)
@@ -439,10 +500,9 @@ static ParseStatus move_line(ParseEditor *e, const char *arg) {
         r = parse_string_append(&result, src.data, m - a);
     if (!r)
         r = parse_editor_replace(e, a, z - a, result.data, result.len);
-    if (!r) {
-        v->cursor = parse_buffer_snap(b, a + (up ? 0 : z - m) + col, true);
-        v->selecting = false;
-    }
+    if (!r)
+        relocate_block(v, block, up ? n : a, up ? a : a + (z - m),
+                       up ? block.last - 1 : block.last + 1);
     parse_string_destroy(&src);
     parse_string_destroy(&result);
     return r;
@@ -458,16 +518,10 @@ static ParseStatus comment_lines(ParseEditor *e, const char *arg) {
                          : !strcmp(mode, "lua")    ? "--"
                          : !strcmp(mode, "scheme") ? ";"
                                                    : "#";
-    size_t k = strlen(prefix), lo = v->cursor, hi = v->cursor;
-    bool selected = v->selecting && v->mark != v->cursor;
-    if (selected) {
-        if (v->mark < lo)
-            lo = v->mark;
-        else
-            hi = v->mark;
-        hi--;
-    }
-    size_t first = parse_buffer_line_at(b, lo), last = parse_buffer_line_at(b, hi);
+    size_t k = strlen(prefix);
+    LineBlock block = line_block(v);
+    bool selected = block.active;
+    size_t first = block.first, last = block.last;
     size_t a = parse_buffer_line_start(b, first), end = parse_buffer_line_end(b, last);
     ParseString src = {0}, result = {0};
     ParseStatus r = parse_buffer_copy(b, a, end - a, &src);
@@ -530,9 +584,12 @@ apply:
     if (!r)
         r = parse_editor_replace(e, a, end - a, result.data, result.len);
     if (!r) {
-        v->mark = a;
-        v->cursor = parse_buffer_snap(b, selected ? a + result.len : cursor, true);
-        v->selecting = selected;
+        if (selected)
+            set_region(v, a, a + result.len, block.backwards);
+        else {
+            v->cursor = parse_buffer_snap(b, cursor, true);
+            v->selecting = false;
+        }
     }
     parse_string_destroy(&src);
     parse_string_destroy(&result);
@@ -640,8 +697,8 @@ static const ParseCommand commands[] = {
     {"delete-duplicate-lines", "Keep the first occurrence of each line", transform_lines},
     {"delete-trailing-whitespace",
      "Trim trailing spaces and tabs on selected lines or the document", transform_lines},
-    {"move-line-up", "Move current line up", move_line},
-    {"move-line-down", "Move current line down", move_line},
+    {"move-line-up", "Move current or selected lines up", move_line},
+    {"move-line-down", "Move current or selected lines down", move_line},
     {"toggle-comment", "Toggle line comments on current or selected lines", comment_lines},
     {"toggle-keymap", "Switch between Classic and desktop shortcuts", keys},
     {"zoom-in", "Increase font size", zoom},
@@ -669,8 +726,8 @@ static const ParseCommand commands[] = {
     {"join-lines", "Join this line with the next", join_lines},
     {"transpose-chars", "Swap adjacent graphemes", transpose},
     {"count-words", "Count words, graphemes and bytes in selection or document", count_words},
-    {"duplicate-line", "Duplicate current line", line_edit},
-    {"delete-line", "Delete current line", line_edit},
+    {"duplicate-line", "Duplicate current or selected lines", line_edit},
+    {"delete-line", "Delete current or selected lines", line_edit},
     {"indent", "Indent selected lines or insert spaces", line_edit},
     {"outdent", "Remove one indent level", line_edit},
     {"normalize-nfc", "Compose selected Unicode text into NFC", normalize_region},

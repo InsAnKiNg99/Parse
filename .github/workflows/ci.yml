@@ -43,12 +43,12 @@ jobs:
           mkdir "Linux Test"
           tar -xzf parse-linux-x86_64.tar.gz -C "Linux Test"
           test -x "Linux Test/bin/parse"
-          test "$("Linux Test/bin/parse" --version)" = "Parse 0.3.0-preview.6"
+          test "$("Linux Test/bin/parse" --version)" = "Parse 0.3.1-pre.1"
           "Linux Test/bin/parse-pkg" --help
           python3 tests/test_unicode_cli.py "Linux Test/bin/parse"
           python3 tests/test_languages_cli.py "Linux Test/bin/parse"
           desktop-file-validate "Linux Test/share/applications/io.github.InsAnKiNg99.Parse.desktop"
-          xvfb-run -a python3 tests/test_desktop.py "Linux Test/bin/parse"
+          xvfb-run -a python3 tests/test_desktop.py "Linux Test/bin/parse" --compiler
       - name: Exercise a real Urdu input method in a private X11 session
         run: xvfb-run -a dbus-run-session -- python3 tests/test_ibus.py "Linux Test/bin/parse"
       - uses: actions/upload-artifact@v4
@@ -113,9 +113,9 @@ jobs:
           set -e
           python -m zipfile -e parse-windows-x86_64-portable.zip "Windows Test"
           test -f "Windows Test/Parse/Parse.cmd"
-          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.3.0-preview.6"
+          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.3.1-pre.1"
           "Windows Test/Parse/bin/parse.exe" --portable --smoke-test
-          python tests/test_desktop.py "Windows Test/Parse/bin/parse.exe"
+          python tests/test_desktop.py "Windows Test/Parse/bin/parse.exe" --compiler
       - name: Sample the full Windows idle working set
         shell: pwsh
         run: |
@@ -159,7 +159,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.repository == 'InsAnKiNg99/Parse' &&
-      github.event.head_commit.message == 'Release Parse v0.3.0-preview.6'
+      github.event.head_commit.message == 'Release Parse v0.3.1-pre.1'
     permissions:
       contents: write
       id-token: write
@@ -214,19 +214,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.3.0-preview.6
+          tag=v0.3.1-pre.1
           assets=(parse-linux-x86_64.tar.gz parse-windows-x86_64-portable.zip parse-windows-runtime-sources.zip)
           sha256sum -c SHA256SUMS
           cat > notes.md <<'NOTES'
-          **Incomplete development preview of Parse 0.3.0.** This build adds experimental features on top of the existing v0.3.0 tag. The [original 0.3.0 downloads](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0) remain available. Extract into a fresh directory and keep backups of important files.
+          **Parse 0.3.1 Prerelease 1** restores the Preview 6 downloads with updates for programming, builds and editing. Extract into a fresh directory and keep backups of important files.
 
-          [Watch the 18-second demo](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.6/docs/parse-demo.gif) or [try the quickstart](https://github.com/InsAnKiNg99/Parse/tree/v0.3.0-preview.6#quickstart).
+          [Watch the demo](https://github.com/InsAnKiNg99/Parse/blob/v0.3.1-pre.1/docs/parse-demo.gif) or [try the quickstart](https://github.com/InsAnKiNg99/Parse/tree/v0.3.1-pre.1#quickstart).
 
-          **Try the new themes** — Press Alt+X, type `choose theme` and press Enter. Preview 24 themes with the arrows, including Monokai, Gruber Darker, Gruvbox and lighter options. Enter applies the choice. Esc cancels. Run `save-settings` to keep it.
+          **Build and run C** — Save a C file and use Alt+X then `run buffer`. Parse discovers installed TinyCC, GCC or Clang tools, explains launch failures and protects existing outputs. See [compiler setup](https://github.com/InsAnKiNg99/Parse/blob/v0.3.1-pre.1/GUIDE.md#running-c).
 
-          **Editing** — Adjust indentation, open lines above or below, join lines, transpose characters and count words. Jump to `goto-line 42:7` or correct a prompt with ordinary selection and clipboard shortcuts.
+          **Code navigation** — Use F7 to visit definitions, Ctrl+Shift+M to select one and F4 to find syntax problems. Hold Shift with F7 or F4 to go back. All ten grammars have updated highlighting and navigation.
 
-          **Files** — Drop a file onto Parse. In Ctrl+O, use Tab to complete a folder, Enter to open it or Ctrl+Enter to create a new file. Ctrl+Shift+T reopens the last closed file at the previous position. See the [keyboard guide](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.6/docs/shortcuts.md).
+          **Editing** — Match bracket pairs with Ctrl+], indent paired delimiters on Enter and move or duplicate selected lines. This build also improves long-line navigation, tab alignment and layout caching. Look for the new white P and green diamond on both desktops.
+
+          **Files** — Drop a file onto Parse. In Ctrl+O, use Tab to complete a folder, Enter to open it or Ctrl+Enter to create a new file. Ctrl+Shift+T reopens the last closed file at the previous position. See the [keyboard guide](https://github.com/InsAnKiNg99/Parse/blob/v0.3.1-pre.1/docs/shortcuts.md).
 
           **Desktop checks** — The release workflow verifies the Windows executable icons and both live window icons. It validates the Linux launcher, checks the installed artwork and exercises editing, undo, redo, M-x, nested folder and file completion, theme selection, creating, saving and reopening files on both systems.
 
@@ -236,7 +238,7 @@ jobs:
 
           **Getting started** — Use Alt+X to find commands, Ctrl+O to open a file and Ctrl+Shift+S for Save As. Use Ctrl+X then Ctrl+S to save with Classic keys, or Ctrl+S with desktop keys. The runtime source ZIP is a companion for developers. SHA256SUMS covers all three downloads.
 
-          **Verification** — Each archive and SHA256SUMS has a detached Ed25519 signature. Check the release-specific public key against the workflow log before [verifying downloads](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.6/docs/verification.md). Windows executables lack Authenticode publisher certificates.
+          **Verification** — Each archive and SHA256SUMS has a detached Ed25519 signature. Check the release-specific public key against the workflow log before [verifying downloads](https://github.com/InsAnKiNg99/Parse/blob/v0.3.1-pre.1/docs/verification.md). Windows executables lack Authenticode publisher certificates.
 
           **Known limitations** — Physical GPU and human-operated IME checks remain pending. Ligature stops are estimates, lines over 128 KiB use bounded context, and glyph coverage depends on installed fonts. Compilers, libtcc and external script interpreters are separate. Only load trusted code.
           NOTES
@@ -249,5 +251,25 @@ jobs:
           echo "[Build and verification logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> notes.md
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Parse 0.3.0 Preview 6 (incomplete)" --notes-file notes.md "${assets[@]}" SHA256SUMS parse-release.pem *.sig
+            --title "Parse 0.3.1 Prerelease 1" --notes-file notes.md "${assets[@]}" SHA256SUMS parse-release.pem *.sig
           gh release view "$tag" --json url,isDraft,isPrerelease,assets
+          gh api "repos/$GH_REPO/releases/tags/$tag" > published.json
+          jq -e --arg tag "$tag" --arg sha "$GITHUB_SHA" '
+            .tag_name==$tag and .target_commitish==$sha and .prerelease and
+            (.draft==false) and (.assets|length==9)' published.json >/dev/null
+          for file in "${assets[@]}" SHA256SUMS parse-release.pem *.sig; do
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            jq -e --arg file "$file" --arg digest "$digest" '
+              any(.assets[]; .name==$file and .state=="uploaded" and .digest==$digest)' published.json >/dev/null
+          done
+          echo "All nine published file hashes verified"
+
+          # One-time retirement of the superseded release. Keep the source tag.
+          if [[ "$tag" == v0.3.1-pre.1 ]]; then
+            old="repos/$GH_REPO/releases/498136114"
+            gh api "$old" > previous.json
+            jq -e '.id==498136114 and .tag_name=="v0.3.0-preview.5" and
+              .target_commitish=="bb3f7109c205ac2aba384419453250d7d6092cd9ba84fb6b81157e8dda8f92b6" and
+              .prerelease and (.draft==false)' previous.json >/dev/null
+            gh api --method DELETE "$old"
+          fi

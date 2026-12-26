@@ -13,7 +13,15 @@ struct ParseMarker {
     size_t at;
     bool advance;
 };
+/* Cache one long line, growing the checkpoint spacing on very large lines.
+   Entries are absolute byte offsets at multiples of stride, excluding column 0. */
+enum { MIN_STRIDE = 128, MAX_STOPS = 4096 };
+typedef struct {
+    size_t start, stride;
+    ParseVector stops;
+} GraphemeIndex;
 struct ParseBuffer {
+    GraphemeIndex index;
     ParseMarker *markers;
     size_t point;
     char *data;
@@ -79,6 +87,7 @@ const char *parse_buffer_mode(const ParseBuffer *b) {
                                                {".rs", "rust"},
                                                {".py", "python"},
                                                {".pyw", "python"},
+                                               {".pyi", "python"},
                                                {".js", "javascript"},
                                                {".jsx", "javascript"},
                                                {".mjs", "javascript"},
@@ -171,6 +180,7 @@ static void destroy_fields(ParseBuffer *b) {
     parse_free(b->history);
     parse_free(b->data);
     parse_free(b->lines);
+    parse_vector_destroy(&b->index.stops);
     parse_string_destroy(&b->path);
     parse_string_destroy(&b->name);
     parse_string_destroy(&b->mode);
@@ -313,6 +323,10 @@ static size_t track(size_t pos, size_t at, size_t len, size_t n, bool advance) {
 }
 static void apply_edit(ParseBuffer *b, size_t at, size_t len, const char *text, size_t n,
                        size_t first, size_t last, size_t add) {
+    /* The first inserted character can join the preceding grapheme. */
+    ParseVector *stops = &b->index.stops;
+    while (stops->len && ((size_t *)stops->data)[stops->len - 1] >= at)
+        --stops->len;
     size_t tail = b->line_count - last;
     memmove(b->lines + first + add, b->lines + last, tail * sizeof *b->lines);
     for (size_t i = first + add; i < first + add + tail; i++)
@@ -563,21 +577,63 @@ size_t parse_utf8_last_cluster(const char *text, size_t len) {
     }
     return last;
 }
+/* A short lookup must not evict a long line's checkpoints. Buffers are
+   editor-thread objects. Only the private memoized index changes on reads. */
+static size_t scan_column(const ParseBuffer *b, size_t start, size_t pos, size_t *previous) {
+    size_t at = start, col = 0;
+    GraphemeIndex *idx = &((ParseBuffer *)b)->index;
+    ParseVector *stops = &idx->stops;
+    bool cache = pos - start >= MIN_STRIDE;
+    if (cache) {
+        if (!idx->stride || idx->start != start) {
+            idx->start = start;
+            idx->stride = MIN_STRIDE;
+            stops->item_size = sizeof(size_t);
+            stops->len = 0;
+        }
+        size_t lo = 0, hi = stops->len;
+        const size_t *offsets = stops->data;
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2;
+            if (offsets[mid] < pos)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        if (lo) {
+            at = offsets[lo - 1];
+            col = lo * idx->stride;
+        }
+    }
+    while (at < pos) {
+        if (previous)
+            *previous = at;
+        if (at + 1 < pos && (unsigned char)parse_buffer_byte(b, at) < 128 &&
+            (unsigned char)parse_buffer_byte(b, at + 1) < 128)
+            ++at;
+        else
+            at = parse_buffer_next(b, at);
+        if (at > pos)
+            break;
+        ++col;
+        if (cache && col == (stops->len + 1) * idx->stride) {
+            if (parse_vector_push(stops, &at)) {
+                cache = false; /* Navigation still works under memory pressure. */
+            } else if (stops->len == MAX_STOPS) {
+                size_t *data = stops->data;
+                stops->len /= 2;
+                for (size_t j = 0; j < stops->len; ++j)
+                    data[j] = data[2 * j + 1];
+                idx->stride *= 2;
+            }
+        }
+    }
+    return col;
+}
 size_t parse_buffer_column(const ParseBuffer *b, size_t pos) {
     if (pos > size(b))
         pos = size(b);
-    size_t at = parse_buffer_line_start(b, parse_buffer_line_at(b, pos)), col = 0;
-    while (at < pos) {
-        /* Inside a line, adjacent ASCII bytes cannot form a cluster. */
-        if (at + 1 < pos && (unsigned char)parse_buffer_byte(b, at) < 128 &&
-            (unsigned char)parse_buffer_byte(b, at + 1) < 128)
-            at++;
-        else
-            at = parse_buffer_next(b, at);
-        if (at <= pos)
-            col++;
-    }
-    return col;
+    return scan_column(b, parse_buffer_line_start(b, parse_buffer_line_at(b, pos)), pos, NULL);
 }
 size_t parse_buffer_prev(const ParseBuffer *b, size_t p) {
     if (p > size(b))
@@ -592,15 +648,11 @@ size_t parse_buffer_prev(const ParseBuffer *b, size_t p) {
     }
     size_t line = parse_buffer_line_at(b, p);
     size_t i = parse_buffer_line_start(b, line);
-    if (i == p && line)
-        i = parse_buffer_line_start(b, line - 1);
-    while (i < p) {
-        size_t n = parse_buffer_next(b, i);
-        if (n >= p)
-            return i;
-        i = n;
-    }
-    return 0;
+    if (i == p)
+        return p >= 2 && parse_buffer_byte(b, p - 2) == '\r' ? p - 2 : p - 1;
+    size_t previous = i;
+    scan_column(b, i, p, &previous);
+    return previous;
 }
 size_t parse_buffer_snap(const ParseBuffer *b, size_t byte, bool forward) {
     if (!byte || byte >= size(b))

@@ -14,14 +14,14 @@
 - Mixed-direction text with FriBidi, grapheme-aware selections and contextual shaping.
 - Scheme extensions can inspect syntax and edit selected ranges. Try [wrap-selection.scm](examples/wrap-selection.scm).
 - Asynchronous external processes with bounded captured output and cancellation.
-- TinyCC compile/run and trusted libtcc 0.9.27 in-memory C extension SDK.
+- TinyCC, GCC and Clang compile/run and trusted libtcc 0.9.27 in-memory C extension SDK.
 - Directory buffers, recursive folder copies, rename, move and explicit nonrecursive deletion.
 - Interactive settings, 24 palettes with live preview, eight color overrides, TOML persistence and portable settings.
 - [Signed static packages](docs/packages.md) with dependency resolution, install, update, removal, source inspection and offline rollback.
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.6)
+## [Download the 0.3.1 prerelease for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.1-pre.1)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
 - **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0`, `libfribidi0`, `libx11-6` and `libibus-1.0-5`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
@@ -146,7 +146,7 @@ The editor previews input method composition at the caret in documents and promp
 
 ### International text and rendering
 
-FriBidi resolves direction before clipping lines up to 128 KiB. Longer lines use a bounded window around the viewport. Parse shapes each run in logical order, keeping Urdu, Arabic, Hebrew, Latin text, emoji and digits together on a single line. Mouse hit testing, syntax colors and selections use these same runs. Arrow keys follow logical text order. Stored bytes stay in their original order. Within a ligature, Parse spaces caret stops by grapheme count. Exact font-specific stops, shaping at clipped edges and complex-script fallback can still vary. See the [desktop test](docs/verification.md#interactive-desktop-check). Install `fonts-noto-core` on Debian for additional coverage, including Urdu punctuation.
+FriBidi resolves direction before clipping lines up to 128 KiB. Longer lines use a bounded window around the viewport with a direction hint from the first 4 KiB. The renderer caches up to 48 recent line layouts with a 256 KiB budget. Parse shapes each run in logical order, keeping Urdu, Arabic, Hebrew, Latin text, emoji and digits together on a single line. Mouse hit testing, syntax colors and selections use these same runs. Arrow keys follow logical text order. Stored bytes stay in their original order. Within a ligature, Parse spaces caret stops by grapheme count. Exact font-specific stops, shaping at clipped edges and complex-script fallback can still vary. See the [desktop test](docs/verification.md#interactive-desktop-check). Install `fonts-noto-core` on Debian for additional coverage, including Urdu punctuation.
 
 On Linux X11, some XIM bridges lose individual characters such as Urdu `پ` and `ک`. The Debian preview includes an optional direct IBus input path. With IBus running, launch `PARSE_IBUS=1 XMODIFIERS=@im=none SDL_VIDEODRIVER=x11 ./bin/parse` to use it. Other platforms use the native SDL input path. To build without direct IBus support, omit `-DPARSE_IBUS=ON`.
 
@@ -221,10 +221,31 @@ Use `M-x eval-buffer`, `M-x customize`, `M-x set-variable theme light`, and `M-x
 
 ## Development tools
 
-Install TinyCC separately (its license is LGPL). `PARSE_TCC` can point to your compiler. Set `PARSE_CC` to GCC or Clang for external compilation.
+### Navigating source code
 
-- `M-x compile-buffer OUTPUT-PATH`: build saved C source (does not overwrite an existing output).
-- `M-x run-buffer`: run a saved C file using TinyCC, a Scheme buffer with s7, or a saved script via its interpreter, including Lua (`lua`) and JavaScript (`node`).
+- **F7** and **Shift+F7** move between definitions and wrap within the active file. Try functions in C or Python, methods in Go, Rust implementations, HTML elements, CSS rules, TOML tables or JSON keys. **Ctrl+Shift+M** selects the smallest matching definition around the cursor.
+- **F4** and **Shift+F4** visit Tree-sitter errors and missing tokens, including in unsaved edits. Use `next-error` and `previous-error` for diagnostics from a compiler. A clean syntax tree does not guarantee a successful build.
+- **Ctrl+]** jumps to the matching bracket. **Ctrl+Shift+]** selects the pair and its contents. Place the cursor on a bracket or just after one. In plain text, matching uses a bounded scan that can include punctuation in strings.
+- Press Enter inside an empty bracket pair to put the body on its own indented line. Undo restores the pair in one step. Tab advances to the next indentation stop.
+
+### Running C
+
+Install a C toolchain separately. Save a trusted `.c` file and press Alt+X, type `run buffer` and press Enter. Parse looks for `tcc`, `cc`, `gcc` and `clang` in order. TinyCC can run the file directly. Other compilers build a temporary executable first. The results appear in `*compilation*`. The program runs from Parse's working directory with standard input closed.
+
+If no compiler starts, check `where.exe gcc` in PowerShell or `command -v cc` in a Linux terminal. You can also start Parse with an explicit compiler. Use the installed executable path without flags. For example, from the extracted Windows folder with MSYS2 UCRT64 GCC installed, run these PowerShell commands.
+
+```powershell
+$env:PARSE_CC = 'C:\msys64\ucrt64\bin\gcc.exe'
+$env:Path = (Split-Path $env:PARSE_CC) + ';' + $env:Path
+.\Parse.cmd
+```
+
+On Linux with GCC installed, run `PARSE_CC=/usr/bin/gcc ./bin/parse --portable`. Use `PARSE_TCC` for TinyCC. If both settings exist, `compile-buffer` uses `PARSE_CC` and `run-buffer` uses `PARSE_TCC`. A broken explicit setting stops the job. Remove or correct the setting and restart Parse. For projects that need extra flags or libraries, use `compile-project`.
+
+### Build and script commands
+
+- `M-x compile-buffer OUTPUT-PATH`: build saved C source to a new file. Relative paths start beside the source. Windows adds `.exe` to a name without an extension. Parse refuses to overwrite existing files.
+- `M-x run-buffer`: run a saved C file with an installed compiler, a Scheme buffer with s7, or a saved script via its interpreter, including Lua (`lua`) and JavaScript (`node`).
 - `M-x run-command gcc -Wall example.c -o example`: launch explicit argv, no shell expansion.
 - `M-x cancel-process` terminates the current subprocess.
 - `M-x next-error` (M-g n) and `M-x previous-error` (M-g p) jump to source locations in the latest process output. Navigation wraps, skips unavailable files and keeps open buffers intact. The parser accepts plain GCC, Clang and MSVC locations and treats reported columns as one-based grapheme positions. Tabs or byte-based compiler columns can cause offsets. Relative paths resolve from the editor's working directory.

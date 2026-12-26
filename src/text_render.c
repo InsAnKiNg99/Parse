@@ -66,13 +66,25 @@ static void discard(TextRenderer *t, TextRun *run) {
     }
 }
 
-static void clear_engine(TextRenderer *t) {
+static void clear_layouts(TextRenderer *t) {
+    for (size_t i = 0; i < SDL_arraysize(t->recent); ++i)
+        bidi_clear(&t->recent[i]);
+    t->next_line = t->layout_bytes = 0;
     bidi_clear(&t->line);
     bidi_clear(&t->clipped);
     free(t->context);
     t->context = NULL;
     t->context_len = 0;
     t->windowed = false;
+}
+void text_set_tab_width(TextRenderer *t, int width) {
+    if (width >= 1 && width <= 8 && t->tab_width != width) {
+        clear_layouts(t);
+        t->tab_width = width;
+    }
+}
+static void clear_engine(TextRenderer *t) {
+    clear_layouts(t);
     for (size_t i = 0; i < TEXT_SLOTS; i++)
         discard(t, &t->slots[i]);
     if (t->engine)
@@ -113,6 +125,11 @@ void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size) {
     for (size_t i = 0; i < t->count; i++)
         TTF_SetFontSize(t->fallbacks[i], size);
     TTF_SetFontSize(t->primary, size);
+    if (!t->tab_width)
+        t->tab_width = 4;
+    int height;
+    if (!TTF_GetStringSize(t->primary, " ", 1, &t->space_width, &height) || t->space_width < 1)
+        t->space_width = 1;
     SDL_PropertiesID props = SDL_CreateProperties();
     if (!props)
         return;
@@ -399,26 +416,69 @@ static bool draw_run(TextRenderer *t, TextRun *run, SDL_Color color, float x, fl
 static TextRun *piece_run(TextRenderer *t, const char *s, const BidiRun *p) {
     return get_run(t, s + p->start, p->end - p->start, p->rtl, p->script);
 }
+/* Keep the active line separate. Scrolling back or repainting a visible page
+   reuses measured geometry even when its original glyph runs have been evicted. */
+enum { LAYOUT_BUDGET = 256 * 1024 };
+static size_t layout_size(const BidiLine *line) {
+    return line->len + line->count * sizeof(BidiRun);
+}
+static void remember_line(TextRenderer *t) {
+    size_t bytes = layout_size(&t->line);
+    if (!bytes || bytes > LAYOUT_BUDGET) {
+        bidi_clear(&t->line);
+        return;
+    }
+    do {
+        BidiLine *slot = &t->recent[t->next_line];
+        t->layout_bytes -= layout_size(slot);
+        bidi_clear(slot);
+        t->next_line = (t->next_line + 1) % SDL_arraysize(t->recent);
+        if (t->layout_bytes + bytes <= LAYOUT_BUDGET) {
+            *slot = t->line;
+            t->line = (BidiLine){0};
+            t->layout_bytes += bytes;
+            return;
+        }
+    } while (true);
+}
 static const BidiLine *layout_window(TextRenderer *t, const char *s, size_t len, const char *full,
-                                     size_t total, size_t start) {
+                                     size_t total, size_t start, bool clipped, BidiBase direction) {
     if (!t->engine || !len || len > TEXT_BYTES)
         return NULL;
-    if (total == len && full == s && t->line.len == len && !memcmp(t->line.key, s, len))
+    if (!clipped && t->line.len == len && !memcmp(t->line.key, s, len))
         return &t->line;
     size_t i = 0;
-    while (i < total && (unsigned char)full[i] < 128)
+    while (i < total && (unsigned char)full[i] < 128 && full[i] != '\t')
         i++;
-    if (i == total)
+    if (i == total && direction != BIDI_RIGHT)
         return NULL;
+    if (!clipped) {
+        for (i = 0; i < SDL_arraysize(t->recent); ++i) {
+            BidiLine *slot = &t->recent[i];
+            if (slot->len == len && !memcmp(slot->key, s, len)) {
+                BidiLine hit = *slot;
+                t->layout_bytes -= layout_size(slot);
+                *slot = (BidiLine){0};
+                remember_line(t);
+                t->line = hit;
+                ++t->layout_hits;
+                return &t->line;
+            }
+        }
+    }
     BidiLine line = {0};
-    if (!bidi_resolve_window(&line, full, total, start, len))
+    if (!bidi_resolve_context(&line, full, total, start, len, direction))
         return NULL;
+    /* Advance tabs from the paragraph's leading edge without expanding the
+       UTF-8 bytes. Cursor stops and syntax spans still refer to the source. */
     for (i = 0; i < line.count; i++) {
-        BidiRun *p = &line.runs[i];
-        p->x = line.width;
+        BidiRun *p = &line.runs[line.rtl ? line.count - 1 - i : i];
         if (p->hidden)
             continue;
-        if (p->emoji && emoji_texture(t, s + p->start, p->end - p->start, p->emoji))
+        if (p->tab) {
+            float grid = (float)t->tab_width * (float)t->space_width;
+            p->width = grid - SDL_fmodf(line.width, grid);
+        } else if (p->emoji && emoji_texture(t, s + p->start, p->end - p->start, p->emoji))
             p->width = (float)TTF_GetFontHeight(t->primary);
         else {
             p->emoji = 0;
@@ -431,38 +491,52 @@ static const BidiLine *layout_window(TextRenderer *t, const char *s, size_t len,
         }
         line.width += p->width;
     }
-    bidi_clear(&t->line);
+    float x = 0;
+    for (i = 0; i < line.count; ++i) {
+        line.runs[i].x = x;
+        x += line.runs[i].width;
+    }
+    if (clipped) {
+        bidi_clear(&t->clipped);
+        t->clipped = line;
+        return &t->clipped;
+    }
+    remember_line(t);
     t->line = line;
     return &t->line;
 }
 const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len) {
+    if (!s || !len)
+        return NULL;
     if (t->windowed && t->clipped.len == len && !memcmp(t->clipped.key, s, len))
         return &t->clipped;
-    return layout_window(t, s, len, s, len, 0);
+    return layout_window(t, s, len, s, len, 0, false, BIDI_AUTO);
 }
 const BidiLine *text_window(TextRenderer *t, const char *s, size_t len, const char *full,
                             size_t total, size_t start) {
+    return text_window_direction(t, s, len, full, total, start, BIDI_AUTO);
+}
+const BidiLine *text_window_direction(TextRenderer *t, const char *s, size_t len, const char *full,
+                                      size_t total, size_t start, BidiBase direction) {
     t->windowed = false;
     if (!full || !s || !len || total > BIDI_CONTEXT_LIMIT || start > total || len > total - start ||
         memcmp(full + start, s, len))
         return NULL;
     /* Equal visible bytes can have opposite directions. The single-entry
        cache compares the complete bounded paragraph and clipping interval. */
-    if (t->context && total == t->context_len && start == t->context_start &&
-        len == t->clipped.len && !memcmp(full, t->context, total)) {
+    if (t->context && t->context_direction == direction && total == t->context_len &&
+        start == t->context_start && len == t->clipped.len && !memcmp(full, t->context, total)) {
         t->window_hits++;
         t->windowed = true;
         return &t->clipped;
     }
-    if (!layout_window(t, s, len, full, total, start))
+    if (!layout_window(t, s, len, full, total, start, true, direction))
         return NULL;
-    bidi_clear(&t->clipped);
-    t->clipped = t->line;
-    t->line = (BidiLine){0};
     free(t->context);
     t->context = malloc(total);
     if (t->context)
         memcpy(t->context, full, total);
+    t->context_direction = direction;
     t->context_start = start;
     t->context_len = total;
     t->windowed = true;
@@ -509,7 +583,7 @@ float text_width(TextRenderer *t, const char *s, size_t len) {
 }
 bool text_draw_piece(TextRenderer *t, const char *s, const BidiRun *p, SDL_Color color, float x,
                      float y) {
-    if (p->hidden)
+    if (p->hidden || p->tab)
         return true;
     if (p->emoji) {
         SDL_Texture *img = emoji_texture(t, s + p->start, p->end - p->start, p->emoji);
@@ -526,8 +600,7 @@ bool text_draw(TextRenderer *t, const char *s, SDL_Color color, float x, float y
     if (!line)
         return draw_run(t, get_run(t, s, len, false, NULL), color, x, y);
     SDL_Rect clip;
-    bool clipped = line->count > 1 && SDL_RenderClipEnabled(t->renderer) &&
-                   SDL_GetRenderClipRect(t->renderer, &clip);
+    bool clipped = SDL_RenderClipEnabled(t->renderer) && SDL_GetRenderClipRect(t->renderer, &clip);
     float bleed = (float)TTF_GetFontHeight(t->primary);
     for (size_t i = 0; i < line->count; i++) {
         const BidiRun *run = &line->runs[i];

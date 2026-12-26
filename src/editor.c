@@ -1,4 +1,7 @@
 #include "parse/editor.h"
+#ifdef PARSE_HAVE_SYNTAX
+#include "parse/syntax.h"
+#endif
 #include "parse/platform.h"
 #include <limits.h>
 #include <stdlib.h>
@@ -576,6 +579,9 @@ static ParseStatus cmd_reload(ParseEditor *e, const char *arg) {
         return PARSE_CONFLICT;
     if (!*parse_buffer_path(b))
         return PARSE_INVALID;
+#ifdef PARSE_HAVE_SYNTAX
+    parse_syntax_forget(e, b);
+#endif
     ParseStatus r = parse_buffer_open(b, parse_buffer_path(b));
     if (!r)
         replace_views(e, b, b);
@@ -614,6 +620,9 @@ static ParseStatus cmd_kill(ParseEditor *e, const char *arg) {
         e->buffers.len--;
     }
     replace_views(e, b, next);
+#ifdef PARSE_HAVE_SYNTAX
+    parse_syntax_forget(e, b);
+#endif
     parse_buffer_destroy(b);
     return PARSE_OK;
 }
@@ -919,6 +928,10 @@ ParseStatus parse_editor_init(ParseEditor *e) {
         r = parse_search_register(e);
     if (!r)
         r = parse_session_register(e);
+#ifdef PARSE_HAVE_SYNTAX
+    if (!r)
+        r = parse_syntax_register(e);
+#endif
     static const char *const keys[][3] = {{"C-x C-f", "find-file"},
                                           {"C-x `", "next-error"},
                                           {"M-g n", "next-error"},
@@ -933,6 +946,8 @@ ParseStatus parse_editor_init(ParseEditor *e) {
                                           {"C-x C-c", "quit"},
                                           {"C-/", "undo", "toggle-comment"},
                                           {"M-;", "toggle-comment"},
+                                          {"C-]", "goto-matching-bracket"},
+                                          {"C-S-]", "select-bracket-pair"},
                                           {"M-Up", "move-line-up"},
                                           {"M-Down", "move-line-down"},
                                           {"C-z", "undo"},
@@ -1020,6 +1035,13 @@ ParseStatus parse_editor_init(ParseEditor *e) {
                                           {"F3", "find-next"},
                                           {"S-F3", "find-previous"},
                                           {"F6", "other-window"},
+#ifdef PARSE_HAVE_SYNTAX
+                                          {"F7", "next-definition"},
+                                          {"S-F7", "previous-definition"},
+                                          {"C-S-m", "select-definition"},
+                                          {"F4", "next-syntax-error"},
+                                          {"S-F4", "previous-syntax-error"},
+#endif
                                           {"F11", "toggle-fullscreen"},
                                           {"F12", "toggle-keymap"},
                                           {"S-Tab", "outdent"},
@@ -1052,6 +1074,9 @@ ParseStatus parse_editor_init(ParseEditor *e) {
     return r;
 }
 void parse_editor_destroy(ParseEditor *e) {
+#ifdef PARSE_HAVE_SYNTAX
+    parse_syntax_cache_destroy(e);
+#endif
     for (size_t i = 0; i < e->buffers.len; i++)
         parse_buffer_destroy(*(ParseBuffer **)parse_vector_at(&e->buffers, i));
     for (size_t i = 0; i < e->bindings.len; i++) {
