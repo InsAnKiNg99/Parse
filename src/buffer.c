@@ -87,6 +87,10 @@ const char *parse_buffer_mode(const ParseBuffer *b) {
                                                {".jsonc", "json"},
                                                {".sh", "shell"},
                                                {".toml", "toml"},
+                                               {".htm", "html"},
+                                               {".html", "html"},
+                                               {".css", "css"},
+                                               {".lua", "lua"},
                                                {".md", "markdown"}};
         for (size_t i = 0; i < sizeof modes / sizeof *modes; i++)
             if (!strcmp(ext, modes[i][0]))

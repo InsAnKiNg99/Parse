@@ -1,46 +1,45 @@
-<p align="center">
-  <img src="assets/parse.png" width="128" height="128" alt="Parse logo, a sky blue P with a mint cursor">
-</p>
+<h1><img src="assets/parse.png" width="44" height="44" align="absmiddle" alt=""> Parse</h1>
 
-<h1 align="center">Parse</h1>
+**Edit code without leaving the keyboard.** Parse is a native Windows and Linux text editor for developers who want to turn repeated edits into their own commands. Press `Alt+X` to find an action, bind it to a key, or automate it in Scheme.
 
-<p align="center">A lightweight, keyboard-driven text editor for Windows and Linux.<br>Written in C17 and programmable with s7 Scheme.</p>
+[**Download Preview 3**](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.3) · [Quickstart](#quickstart) · [18-second demo](docs/parse-demo.gif) · [Keyboard guide](docs/shortcuts.md)
+
+![Parse splits a Lua script and a TOML file into panes, finds text, expands a syntax selection, zooms and switches themes](docs/parse-demo.gif)
 
 <p align="center"><a href="https://github.com/InsAnKiNg99/Parse/actions/workflows/ci.yml"><img src="https://github.com/InsAnKiNg99/Parse/actions/workflows/ci.yml/badge.svg?branch=main" alt="C17 build and tests"></a> <a href="https://github.com/InsAnKiNg99/Parse/blob/main/LICENSE"><img src="https://img.shields.io/github/license/InsAnKiNg99/Parse" alt="MIT license"></a></p>
 
-**Parse is a programmable, keyboard-driven text editor for developers who want the speed of a native editor and the flexibility to shape their own workflow.** Built in C17 for Windows and Linux, it combines Emacs-inspired editing, an embedded s7 Scheme runtime, structural code navigation and a lightweight native interface. Use it as an editor out of the box, or extend it with your own commands, keybindings and scripts.
-
-![Parse development build, captured from its SDL software renderer](docs/preview.png)
-
-> **Development preview:** Parse 0.3.0 Preview 2 is an incomplete development build based on the original [v0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0). It contains experimental changes. Extract it into a separate folder and back up important files. Parse is inspired by Emacs; it does not run Emacs Lisp packages or install MELPA/ELPA packages.
+[Explore the demo files](examples/tour) or open [tour/index.html](tour/index.html) from a local checkout to pause and step through the captures. The editor is written in C17 with SDL3 and embedded s7 Scheme. Emacs Lisp and MELPA/ELPA packages require manual ports.
 
 ## Quickstart
 
-**Windows x86-64 (portable)**
+**0.3.0 Preview 3 is experimental.** Try a scratch file first. Use a fresh directory and back up important files. [Verify the archive signatures](docs/verification.md) before extracting if you need to establish download integrity. [Original 0.3.0 release](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0).
 
-1. Download [parse-windows-x86_64-portable.zip](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.2/parse-windows-x86_64-portable.zip).
-2. Extract the entire archive to a writable folder.
-3. Run `Parse.cmd`. Keep the included DLL files beside the executables.
+### Windows x86-64
 
-Or download and launch it from PowerShell:
+Extract the [portable ZIP](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.3/parse-windows-x86_64-portable.zip) and open `Parse\Parse.cmd`. Or run this in PowerShell to try it in a new temporary folder.
 
 ```powershell
-$archive = "$env:TEMP\parse-windows-x86_64-portable.zip"
-$destination = "$env:USERPROFILE\Parse"
-Invoke-WebRequest "https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.2/parse-windows-x86_64-portable.zip" -OutFile $archive
-Expand-Archive $archive -DestinationPath $destination -Force
-& "$destination\Parse.cmd"
+$dir = Join-Path $env:TEMP ("Parse-" + [guid]::NewGuid())
+$url = "https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.3/parse-windows-x86_64-portable.zip"
+Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$dir.zip" -ErrorAction Stop
+Expand-Archive -LiteralPath "$dir.zip" -DestinationPath $dir -ErrorAction Stop
+& "$dir\Parse\Parse.cmd"
 ```
 
-**Linux x86-64 (Debian 13)**
+### Linux x86-64 · Debian 13
 
-Install the runtime dependencies listed in the [Linux download instructions](#download-the-030-preview-for-windows-and-linux), download [parse-linux-x86_64.tar.gz](https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.2/parse-linux-x86_64.tar.gz), extract it into a new directory, then run:
+Run in a desktop terminal. The first command installs the runtime libraries and download tools.
 
 ```sh
-./bin/parse --portable
+sudo apt install -y ca-certificates curl libsdl3-0 libsdl3-ttf0 libfribidi0 libpcre2-8-0 libx11-6 libibus-1.0-5 libarchive13t64 libsodium23 libcurl4t64 fonts-dejavu-core &&
+dir=$(mktemp -d) && cd "$dir" &&
+curl -fL -o parse.tar.gz https://github.com/InsAnKiNg99/Parse/releases/download/v0.3.0-preview.3/parse-linux-x86_64.tar.gz &&
+tar -xzf parse.tar.gz && ./bin/parse --portable
 ```
 
-**First actions:** Press `Alt+X` to open the command palette, run `customize` to explore settings, and press `F1` to view the active keyboard bindings. Use `Ctrl+O` to open a file. Press `F12` to switch between Emacs and desktop keymaps.
+### Try your first command
+
+Type a few lines, press `Alt+X`, enter `split-window-right` and press Enter. Use `F6` to change panes and `Ctrl+O` to open a file. Try `Alt+X customize` to change the font or theme. `F1` shows bindings and `F12` switches between Emacs and desktop keys. For persistent portable settings, keep the extracted folder somewhere writable outside temporary storage.
 
 ## Features
 
@@ -50,7 +49,7 @@ Install the runtime dependencies listed in the [Linux download instructions](#do
 - SDL3 accelerated and software rendering with a reusable glyph atlas, cached text layouts and system font fallback through SDL3_ttf.
 - Emacs-inspired prefix key sequences, command palette, help prompts, and runtime settings.
 - Embedded s7 Scheme with evaluation, buffer access, registered commands, keybindings, option inspection and ordered file hooks.
-- Tree-sitter highlighting, syntax inspection and structural selection for C, Python, JavaScript, JSON, Go, Rust and TOML.
+- Tree-sitter highlighting, syntax inspection and structural selection for C, Python, JavaScript, JSON, Go, Rust, TOML, Lua, HTML and CSS.
 - Mixed-direction text with FriBidi, grapheme-aware selections and contextual shaping.
 - Scheme extensions can inspect syntax and edit selected ranges. Try [wrap-selection.scm](examples/wrap-selection.scm).
 - Asynchronous external processes with bounded captured output and cancellation.
@@ -61,7 +60,7 @@ Install the runtime dependencies listed in the [Linux download instructions](#do
 
 See [supported configurations and limitations](docs/status.md) before deploying Parse. The portable Windows ZIP includes the runtime libraries. Linux uses system libraries.
 
-## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.2)
+## [Download the 0.3.0 preview for Windows and Linux](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.3)
 
 - **Windows x86-64** — Extract all of `parse-windows-x86_64-portable.zip` to a writable folder. Open `Parse.cmd`. Keep the DLLs beside the executables. No MSYS2 installation is required. Use `Parse.cmd --software` if the default renderer fails.
 - **Linux x86-64** — Install the Debian 13 dependencies below, including `libpcre2-8-0`, `libfribidi0`, `libx11-6` and `libibus-1.0-5`, extract `parse-linux-x86_64.tar.gz` into a new folder and start `./bin/parse --portable`.
@@ -93,7 +92,7 @@ Open [GitHub Actions](https://github.com/InsAnKiNg99/Parse/actions), select a su
 
 Requires a C17 compiler, CMake 3.20+, Ninja, PCRE2 10.42+ (8-bit library with Unicode support) and SDL3 3.2+ for the GUI. International text rendering uses SDL3_ttf 3.2+ and FriBidi 1.0+. s7, utf8proc, Tree-sitter's C runtime and C grammar, and tomlc17 are vendored with their own licenses.
 
-When Tree-sitter is enabled, the first configure downloads Python, JavaScript, JSON, Go, Rust and TOML grammar sources pinned by version and SHA-256 in [grammars.cmake](cmake/grammars.cmake). The resulting application parses offline. To build offline, point `FETCHCONTENT_SOURCE_DIR_GRAMMAR_PYTHON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JAVASCRIPT`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JSON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_GO`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_RUST` and `FETCHCONTENT_SOURCE_DIR_GRAMMAR_TOML` at the corresponding unpacked sources. `-DPARSE_TREE_SITTER=OFF` disables syntax support for a minimal build.
+When Tree-sitter is enabled, the first configure downloads Python, JavaScript, JSON, Go, Rust, TOML, Lua, HTML and CSS grammar sources pinned by version and SHA-256 in [grammars.cmake](cmake/grammars.cmake). The resulting application parses offline. To build offline, point `FETCHCONTENT_SOURCE_DIR_GRAMMAR_PYTHON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JAVASCRIPT`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_JSON`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_GO`, `FETCHCONTENT_SOURCE_DIR_GRAMMAR_RUST` and `FETCHCONTENT_SOURCE_DIR_GRAMMAR_TOML` at the corresponding unpacked sources. `-DPARSE_TREE_SITTER=OFF` disables syntax support for a minimal build.
 
 ### Linux (Debian 13 or a distribution providing SDL3)
 
@@ -150,6 +149,8 @@ accent = "#58a6ff"
 ```
 
 ## International text and long lines
+
+Use `Alt+X normalize-nfc` or `normalize-nfd` on selected text to compose or decompose Unicode characters in one undoable edit. Opening and saving a file never triggers normalization. Rendering now reuses clipped layouts, skips offscreen runs and switches to software if the renderer device is lost. High-density displays use pixel coordinates for drawing and window coordinates for mouse and IME events.
 
 The editor previews input method composition at the caret in documents and prompts. Only committed input enters the undo history. Each pane follows the cursor horizontally and clips long lines at grapheme boundaries. The composition preview marks the input method’s selection. Columns count grapheme clusters, so a letter with a combining accent counts as one. Prompt Backspace and search selections respect those boundaries. Mouse clicks use measured text positions.
 
@@ -231,11 +232,11 @@ Use `M-x eval-buffer`, `M-x customize`, `M-x set-variable theme light`, and `M-x
 Install TinyCC separately (its license is LGPL). `PARSE_TCC` can point to your compiler. Set `PARSE_CC` to GCC or Clang for external compilation.
 
 - `M-x compile-buffer OUTPUT-PATH`: build saved C source (does not overwrite an existing output).
-- `M-x run-buffer`: run a saved C file using TinyCC, a Scheme buffer with s7, or a supported script via its interpreter.
+- `M-x run-buffer`: run a saved C file using TinyCC, a Scheme buffer with s7, or a saved script via its interpreter, including Lua (`lua`) and JavaScript (`node`).
 - `M-x run-command gcc -Wall example.c -o example`: launch explicit argv, no shell expansion.
 - `M-x cancel-process` terminates the current subprocess.
 - `M-x next-error` (M-g n) and `M-x previous-error` (M-g p) jump to source locations in the latest process output. Navigation wraps, skips unavailable files and keeps open buffers intact. The parser accepts plain GCC, Clang and MSVC locations and treats reported columns as one-based grapheme positions. Tabs or byte-based compiler columns can cause offsets. Relative paths resolve from the editor's working directory.
-- `M-x syntax-node-at` shows the node at point. Run `M-x select-syntax-node` and repeat `M-x expand-syntax-selection` to select successively larger expressions. Use these commands in C, Python, JavaScript, JSON, Go, Rust or TOML mode.
+- `M-x syntax-node-at` shows the node at point. Run `M-x select-syntax-node` and repeat `M-x expand-syntax-selection` to select successively larger expressions. Use these commands in C, Python, JavaScript, JSON, Go, Rust, TOML, Lua, HTML or CSS mode.
 - `M-x compile-trusted-extension yes`: requires an explicitly supplied compatible shared libtcc. Native code executes unrestricted in the editor process; see docs/extensions.md.
 
 To test the trusted libtcc extension SDK, build TinyCC 0.9.27 with a shared libtcc, then configure CMake with `-DPARSE_TEST_LIBTCC=/path/libtcc.so -DPARSE_TEST_TCC_ROOT=/path/lib/tcc`.

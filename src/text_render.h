@@ -3,7 +3,7 @@
 #include "bidi.h"
 #include <SDL3_ttf/SDL_ttf.h>
 
-enum { TEXT_SLOTS = 128, TEXT_BYTES = 32768, TEXT_FONTS = 6, SOFTWARE_BYTES = 4 * 1024 * 1024 };
+enum { TEXT_SLOTS = 128, TEXT_BYTES = 32768, TEXT_FONTS = 22, SOFTWARE_BYTES = 4 * 1024 * 1024 };
 typedef struct {
     TTF_Text *text;
     size_t len;
@@ -23,7 +23,12 @@ typedef struct {
     SDL_Texture *texture;
 } Emoji;
 typedef struct {
-    BidiLine line;
+    BidiLine line, clipped;
+    char *context;
+    size_t context_len, context_start;
+    Uint64 window_hits, culled;
+    Uint32 attempted_fonts;
+    float size;
     SDL_Renderer *renderer;
     bool software, windowed;
     size_t bitmap_bytes;
@@ -39,6 +44,7 @@ typedef struct {
 } TextRenderer;
 
 void text_open(TextRenderer *t, float size);
+void text_detach(TextRenderer *t);
 void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size);
 void text_close(TextRenderer *t);
 /* Borrowed until the next cache operation. */

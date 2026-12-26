@@ -153,6 +153,36 @@ int main(void) {
     CHECK(!parse_editor_insert(&e, "a\n\nb\n", 5));
     CMD("reverse-lines");
     CHECK(equal(&e, "b\n\na\n"));
+    CHECK(!parse_editor_new(&e, NULL));
+    CHECK(parse_editor_command(&e, "normalize-nfc", NULL) == PARSE_INVALID);
+    const char *decomposed = "e\xcc\x81 한국어 👩‍💻";
+    CHECK(!parse_editor_insert(&e, decomposed, strlen(decomposed)));
+    v = parse_editor_view(&e);
+    v->mark = 3;
+    v->cursor = 0;
+    v->selecting = true;
+    CMD("normalize-nfc");
+    CHECK(equal(&e, "é 한국어 👩‍💻") && v->mark == 2 && !v->cursor);
+    CMD("normalize-nfc");
+    CMD("undo");
+    CHECK(equal(&e, decomposed));
+    CMD("redo");
+    CMD("select-all");
+    CMD("normalize-nfd");
+    CMD("normalize-nfc");
+    CHECK(equal(&e, "é 한국어 👩‍💻"));
+    const char *modes[] = {"css", "html", "lua"};
+    const char *wrapped[] = {"/* a\r\nب */", "<!-- a\r\nب -->", "-- a\r\n-- ب"};
+    for (int i = 0; i < 3; i++) {
+        CHECK(!parse_editor_new(&e, NULL));
+        CHECK(!parse_editor_option(&e, "mode", modes[i]));
+        CHECK(!parse_editor_insert(&e, "a\r\nب", 5));
+        CMD("select-all");
+        CMD("toggle-comment");
+        CHECK(equal(&e, wrapped[i]));
+        CMD("toggle-comment");
+        CHECK(equal(&e, "a\r\nب"));
+    }
     parse_editor_destroy(&e);
     remove("editing-test.txt");
     puts("Editing commands passed");

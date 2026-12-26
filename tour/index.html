@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parse · A keyboard tour</title>
+<meta name="description" content="Step through the native Parse editor. Split panes, find text and select code by structure on Windows or Linux.">
+<meta property="og:image" content="../assets/social-preview.png">
+<link rel="icon" href="../assets/parse.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 30%,#152b44,transparent 73%),#09111f;color:#eef6ff;font:16px/1.55 system-ui,sans-serif;min-height:100vh}
+main{max-width:1120px;width:93%;margin:auto;padding:20px 0 36px}
+header,nav,section,footer,.actions,.controls{display:flex;align-items:center;gap:16px}
+header,section,footer{justify-content:space-between}
+header{border-bottom:1px solid #263953;padding-bottom:16px}
+.brand{font-size:24px;font-weight:700;letter-spacing:-1px;display:flex;align-items:center;gap:9px;color:white}
+a{color:#83d5ff;text-decoration:none}
+button,a{cursor:pointer}
+button{color:inherit;border:1px solid #364960;border-radius:9px;background:#142437;padding:8px 14px;font:600 15px/1.5 system-ui}
+a:hover{text-decoration:underline}button:hover{border-color:#82d5ff;background:#203b56}
+.primary{background:#92d8ff;border:0;border-radius:8px;color:#0b2031;padding:10px 17px;font-weight:650}
+.primary:hover{background:#b9e6ff}
+h1{font-size:clamp(29px,4.6vw,54px);line-height:1.08;margin:0 0 12px;letter-spacing:-.055em}
+p,footer{margin:0;color:#b6c8db}
+section{margin:28px 0 21px;flex-wrap:wrap}
+figure{margin:0;overflow:hidden;border:1px solid #3c5471;border-radius:15px;background:#0d192a;box-shadow:0 25px 66px #02091860}
+img{display:block}#shot{width:100%;height:auto}
+figcaption{padding:15px 18px 18px}
+#step{font:600 14px ui-monospace,monospace;color:#7cebbd}
+#keys{font:600 15px ui-monospace,monospace;color:#99daff}
+.controls{gap:11px;flex-wrap:wrap}
+#caption{flex:1;min-width:190px}
+#seek{display:flex;gap:6px;margin:-8px 0 10px}
+#seek button{padding:10px 0;border:0;flex:1;background:transparent}
+#seek button:after{content:"";display:block;background:#344860;height:5px;border-radius:6px}
+#seek button:hover:after,#seek button[aria-current]:after{background:#7cebbd}
+footer{font-size:14px;flex-wrap:wrap;padding:17px 0}
+:focus-visible{outline:3px solid #80e7b8;outline-offset:3px}
+@media(max-width:720px){nav{font-size:14px;gap:10px}.primary{padding:9px 10px}.controls{gap:8px}#caption{flex-basis:100%;order:4}#keys{font-size:14px}.brand{font-size:20px}header{gap:6px}#shot{width:850px;max-width:none}#screen{overflow:auto}section{margin:20px 0 14px}figcaption{padding:10px}footer{gap:7px}}
+</style>
+<main>
+<header><a class="brand" href="https://github.com/InsAnKiNg99/Parse"><img width="40" height="40" alt="" src="../assets/parse.png">Parse</a>
+<nav><a href="https://github.com/InsAnKiNg99/Parse">GitHub ↗</a><a class="primary" href="https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0-preview.3">Get Preview 3</a></nav></header>
+<section><div><h1>Edit from the keyboard.</h1><p>Take a guided tour of Parse, a programmable text editor for Windows and Linux.</p></div>
+<button class="primary" id="play">▶ Play tour · 18s</button></section>
+<figure>
+<div id="screen" tabindex="0" aria-label="Scrollable editor capture"><img id="shot" src="files.png" width="1100" height="534" alt="Lua and TOML open side by side in Parse"></div>
+<figcaption><div id="seek" aria-label="Choose a scene"></div>
+<div class="controls"><button id="prev" aria-label="Previous scene">←</button><button id="next" aria-label="Next scene">→</button><span id="step"></span><span id="caption" aria-live="polite"></span><span id="keys"></span></div></figcaption>
+</figure>
+<footer><span>Captured in the native editor. Use ← and → to step through the tour.</span><a href="https://github.com/InsAnKiNg99/Parse/tree/main/examples/tour">Open the sample files ↗</a></footer>
+</main>
+<script>
+const scenes=[
+['code',2000,'Open a multilingual Lua script.','Ctrl + O'],
+['mx',1600,'Bring up the command palette.','Alt + X'],
+['split',2000,'Find the command that splits the editor.','split-window-right'],
+['two',1200,'View one file in two panes.','Enter'],
+['files',2100,'Open a TOML file beside the Lua script.','F6 · Ctrl + O'],
+['search',1800,'Find “Hola” in the translation file.','Ctrl + S (Emacs)'],
+['select',1800,'Select the syntax node under the cursor.','select-syntax-node'],
+['expand',1900,'Expand the selection to its parent.','expand-syntax-selection'],
+['zoom',1500,'Increase the text size.','zoom-in'],
+['light',2100,'Switch to the light theme.','set-variable theme light']];
+const el=id=>document.getElementById(id);
+let current=4,timer=null,started=false;
+scenes.forEach(([name,delay,caption],n)=>{
+ const image=new Image();image.src=name+'.png';
+ const b=document.createElement('button');b.title=caption;b.setAttribute('aria-label',caption);b.onclick=()=>jump(n);el('seek').append(b);
+});
+function show(n){
+ current=(n+scenes.length)%scenes.length;
+ const [name,delay,caption,keys]=scenes[current];
+ el('shot').src=name+'.png';el('shot').alt=caption;el('step').textContent=String(current+1).padStart(2,'0')+' / 10';
+ el('caption').textContent=caption;el('keys').textContent=keys;
+ [...el('seek').children].forEach((b,i)=>i===current?b.setAttribute('aria-current','step'):b.removeAttribute('aria-current'));
+ el('screen').scrollLeft=current>=4?850:0;
+}
+function stop(){clearTimeout(timer);timer=null;el('play').textContent=started?'▶ Resume tour':'▶ Play tour · 18s'}
+function jump(n){started=true;stop();show(n)}
+function play(n){
+ started=true;show(n);el('play').textContent='Ⅱ Pause tour';
+ timer=setTimeout(()=>{if(current===9){started=false;stop()}else play(current+1)},scenes[current][1]);
+}
+el('play').onclick=()=>timer?stop():play(started?current:0);
+el('prev').onclick=()=>jump(current-1);el('next').onclick=()=>jump(current+1);
+document.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return;
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();jump(current+(e.key==='ArrowLeft'?-1:1))}
+ else if(e.code==='Space'&&e.target===document.body){e.preventDefault();el('play').click()}
+});
+show(4);
+</script>
+</html>

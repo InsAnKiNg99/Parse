@@ -1,6 +1,6 @@
 # Architecture
 
-Parse original code is C17. Core library sources are independent of SDL3, which is used by the desktop frontend and its portable process/filesystem facilities. s7 is optional at build time. Unicode segmentation uses vendored utf8proc. The optional syntax module compiles Tree-sitter with seven grammars. C is vendored and six pinned archives are fetched at configure time. The platform implementation uses POSIX and Win32 APIs. External native C extensions are allowed only through the explicit trusted SDK and dynamically loaded libtcc.
+Parse original code is C17. Core library sources are independent of SDL3, which is used by the desktop frontend and its portable process/filesystem facilities. s7 is optional at build time. Unicode segmentation uses vendored utf8proc. The optional syntax module compiles Tree-sitter with ten grammars. C is vendored and nine pinned archives are fetched at configure time. The platform implementation uses POSIX and Win32 APIs. External native C extensions are allowed only through the explicit trusted SDK and dynamically loaded libtcc.
 
 Modules:
 - foundation: checked allocation, strings, vectors, map, arena

@@ -63,6 +63,11 @@ int main(void) {
     CHECK(!parse_scheme_eval(
               &e, "(insert-text! \"é👩‍💻\") (select-bytes! 3 0) (selection-text)", &out) &&
           !strcmp(out.data, "\"é\""));
+    CHECK(
+        !parse_scheme_eval(&e, "(list (selection-range) (line-bounds) (buffer-slice 3 14))", &out));
+    CHECK(!strcmp(out.data, "((0 3) (0 14) \"👩‍💻\")"));
+    CHECK(parse_scheme_eval(&e, "(buffer-slice 1 3)", &out) == PARSE_INVALID);
+    CHECK(parse_scheme_eval(&e, "(buffer-slice 3 0)", &out) == PARSE_INVALID);
     CHECK(parse_scheme_eval(&e, "(select-bytes! 1 3)", &out) == PARSE_INVALID);
     CHECK(parse_scheme_eval(&e, "(select-bytes! 3 7)", &out) == PARSE_INVALID);
     CHECK(parse_scheme_eval(&e, "(select-bytes! 0 -1)", &out) == PARSE_INVALID);
@@ -99,8 +104,10 @@ int main(void) {
     CHECK(!parse_scheme_eval(&e, "(remove-hook! 'before-save 'save-buffer)", &out));
     CHECK(parse_scheme_eval(&e, "(add-hook! 'bad 'saved)", &out) == PARSE_INVALID);
     CHECK(!parse_scheme_eval(
-        &e, "(register-command! 'refuse \"Reject save\" (lambda (path) (error 'test \"stop\"))) "
-            "(add-hook! 'before-save 'refuse)", &out));
+        &e,
+        "(register-command! 'refuse \"Reject save\" (lambda (path) (error 'test \"stop\"))) "
+        "(add-hook! 'before-save 'refuse)",
+        &out));
     CHECK(parse_scheme_eval(&e, "(execute-command 'save-buffer)", &out) == PARSE_INVALID);
     CHECK(!e.running_after_save && !parse_read_file("hook-file.txt", &out) &&
           !strcmp(out.data, "!"));

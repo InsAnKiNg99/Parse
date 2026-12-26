@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0-preview.3 (incomplete)
+
+- Add explicit NFC/NFD normalization, more script and font coverage and UTF-8-safe incremental syntax edits.
+- Reuse clipped text layouts, skip offscreen runs, map high-density input and recover from renderer loss in software.
+- Add Lua, HTML and CSS grammars, comment handling and Lua and JavaScript script runners.
+- Add Scheme range and syntax queries and optional ABI 1 native buffer operations.
+- Correct the Windows quickstart and include multilingual examples and an 18-second demo.
+
 ## 0.3.0-preview.2 (incomplete)
 
 - Preserve mixed-direction context on horizontally scrolled lines up to 128 KiB. Subdivide shaped clusters by grapheme count for caret placement.

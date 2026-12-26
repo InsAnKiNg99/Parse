@@ -72,6 +72,41 @@ static void message(void *ctx, const char *text) {
     Module *m = ctx;
     parse_editor_message(m->owner->editor, text);
 }
+static ParseView *view(void *ctx) {
+    Module *m = ctx;
+    return parse_editor_view(m->owner->editor);
+}
+static size_t buffer_size(void *ctx) { return parse_buffer_size(view(ctx)->buffer); }
+static size_t point_byte(void *ctx) { return view(ctx)->cursor; }
+static bool endpoints(ParseBuffer *b, size_t a, size_t z) {
+    return a <= parse_buffer_size(b) && z <= parse_buffer_size(b) &&
+           parse_buffer_snap(b, a, false) == a && parse_buffer_snap(b, z, false) == z;
+}
+static int read_bytes(void *ctx, size_t a, size_t z, char *out, size_t cap) {
+    ParseBuffer *b = view(ctx)->buffer;
+    if (!out || a > z || z - a > cap || !endpoints(b, a, z))
+        return PARSE_INVALID;
+    for (size_t i = a; i < z; i++)
+        out[i - a] = parse_buffer_byte(b, i);
+    return 0;
+}
+static int select_bytes(void *ctx, size_t mark, size_t point) {
+    ParseView *v = view(ctx);
+    if (!endpoints(v->buffer, mark, point))
+        return PARSE_INVALID;
+    v->mark = mark;
+    v->cursor = point;
+    v->selecting = mark != point;
+    return 0;
+}
+static int replace_bytes(void *ctx, size_t a, size_t z, const char *s, size_t len) {
+    Module *m = ctx;
+    if (!s || a > z || !endpoints(view(ctx)->buffer, a, z))
+        return PARSE_INVALID;
+    if (len > PARSE_HISTORY_LIMIT || z - a > PARSE_HISTORY_LIMIT - len)
+        return PARSE_UNSUPPORTED;
+    return (int)parse_editor_replace(m->owner->editor, a, z - a, s, len);
+}
 static void diagnostic(void *ctx, const char *message) {
     ParseString *err = ctx;
     (void)parse_string_append(err, message, strlen(message));
@@ -124,7 +159,12 @@ ParseStatus parse_native_compile(ParseNative *n, const char *library, const char
                                  register_command,
                                  insert,
                                  option,
-                                 message};
+                                 message,
+                                 buffer_size,
+                                 point_byte,
+                                 read_bytes,
+                                 select_bytes,
+                                 replace_bytes};
     ParseStatus r = PARSE_OK;
     size_t old_commands = n->editor->commands.len;
     bool appended = false;

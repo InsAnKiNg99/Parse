@@ -53,6 +53,12 @@ int main(void) {
     CHECK(text_position(&t, "123 abc", 7, 0) > text_position(&t, "123 abc", 7, 4));
     text_finish_window(&t);
     CHECK(!text_layout(&t, "123 abc", 7));
+    window = text_window(&t, long_line + 60000, 7, long_line, 80000, 60000);
+    CHECK(window && window->rtl && t.window_hits == 1);
+    text_finish_window(&t);
+    memcpy(long_line, "ab      ", 8);
+    CHECK(!text_window(&t, long_line + 60000, 7, long_line, 80000, 60000));
+    CHECK(t.window_hits == 1);
     free(long_line);
     /* A shared prefix pointer must not reuse a previously neutral layout
        when the first strong character is beyond the visible slice. */
@@ -66,10 +72,26 @@ int main(void) {
     CHECK(!bidi_resolve_window(&rejected, lig, 6, 2, 4));
     CHECK(!bidi_resolve_window(&rejected, lig, 6, 0, 2));
     CHECK(!bidi_resolve_window(&rejected, lig, 6, SIZE_MAX, 2));
+    const char *indic = "ਪੰਜਾਬੀ ગુજરાતી தமிழ் ಕನ್ನಡ മലയാളം";
+    const BidiLine *scripts = text_layout(&t, indic, strlen(indic));
+    CHECK(scripts && scripts->count >= 5 && scripts->runs[0].script &&
+          !strcmp(scripts->runs[0].script, "Guru"));
+    CHECK(text_draw(&t, indic, white, 0, 0));
     const char *mixed = "Parse שלום";
     run = text_run(&t, mixed, strlen(mixed));
     CHECK(run && !run->rtl);
     CHECK(text_draw(&t, mixed, white, 0, 0));
+    SDL_Rect narrow = {0, 0, 60, 60};
+    CHECK(SDL_SetRenderClipRect(renderer, &narrow));
+    Uint64 before = t.draws;
+    CHECK(text_draw(&t, mixed, white, 1000, 0) && t.culled >= 2 && t.draws == before);
+    CHECK(SDL_SetRenderClipRect(renderer, NULL));
+    CHECK(SDL_SetRenderScale(renderer, 1.5f, 1.5f));
+    float wx, wy, rx, ry;
+    CHECK(SDL_RenderCoordinatesToWindow(renderer, 74, 31, &wx, &wy));
+    CHECK(SDL_RenderCoordinatesFromWindow(renderer, wx, wy, &rx, &ry));
+    CHECK(SDL_fabsf(rx - 74) < 0.01f && SDL_fabsf(ry - 31) < 0.01f);
+    CHECK(SDL_SetRenderScale(renderer, 1, 1));
     if (t.software)
         CHECK(t.bitmap_bytes && t.bitmap_bytes <= SOFTWARE_BYTES);
     BidiLine invalid = {0};
@@ -151,6 +173,7 @@ int main(void) {
     }
     text_reset(&t, renderer, 28);
     CHECK(t.engine && !t.bytes && !t.bitmap_bytes && !t.emoji[0].texture);
+    CHECK(!t.context && !t.clipped.runs && !t.windowed);
     CHECK(TTF_GetFontHeight(t.primary) > height);
     CHECK(text_draw(&t, rtl, white, 0, 0));
     SDL_RenderPresent(renderer);

@@ -185,6 +185,39 @@ static ParseStatus line_edit(ParseEditor *e, const char *arg) {
     parse_string_destroy(&result);
     return r;
 }
+static ParseStatus normalize_region(ParseEditor *e, const char *arg) {
+    (void)arg;
+    ParseView *v = parse_editor_view(e);
+    if (!v->selecting || v->cursor == v->mark)
+        return PARSE_INVALID;
+    bool reverse = v->cursor < v->mark;
+    size_t a = reverse ? v->cursor : v->mark, z = reverse ? v->mark : v->cursor;
+    if (z - a > PARSE_HISTORY_LIMIT / 2)
+        return PARSE_UNSUPPORTED;
+    ParseString src = {0};
+    ParseStatus r = parse_buffer_copy(v->buffer, a, z - a, &src);
+    if (r)
+        return r;
+    utf8proc_uint8_t *out = NULL;
+    utf8proc_option_t form = is(e, "normalize-nfc") ? UTF8PROC_COMPOSE : UTF8PROC_DECOMPOSE;
+    utf8proc_ssize_t n = utf8proc_map((const utf8proc_uint8_t *)src.data, (utf8proc_ssize_t)src.len,
+                                      &out, (utf8proc_option_t)(UTF8PROC_STABLE | form));
+    if (n < 0)
+        r = n == UTF8PROC_ERROR_NOMEM ? PARSE_NOMEM : PARSE_INVALID;
+    else if ((size_t)n > PARSE_HISTORY_LIMIT - src.len)
+        r = PARSE_UNSUPPORTED;
+    else if ((size_t)n != src.len || memcmp(src.data, out, src.len)) {
+        r = parse_editor_replace(e, a, src.len, (const char *)out, (size_t)n);
+        if (!r) {
+            v->cursor = reverse ? a : a + (size_t)n;
+            v->mark = reverse ? a + (size_t)n : a;
+            v->selecting = true;
+        }
+    }
+    free(out);
+    parse_string_destroy(&src);
+    return r;
+}
 static ParseStatus change_case(ParseEditor *e, const char *arg) {
     (void)arg;
     ParseView *v = parse_editor_view(e);
@@ -268,6 +301,7 @@ static ParseStatus comment_lines(ParseEditor *e, const char *arg) {
     const char *prefix = (!strcmp(mode, "c") || !strcmp(mode, "rust") || !strcmp(mode, "go") ||
                           !strcmp(mode, "javascript") || !strcmp(mode, "json"))
                              ? "//"
+                         : !strcmp(mode, "lua")    ? "--"
                          : !strcmp(mode, "scheme") ? ";"
                                                    : "#";
     size_t k = strlen(prefix), lo = v->cursor, hi = v->cursor;
@@ -285,6 +319,29 @@ static ParseStatus comment_lines(ParseEditor *e, const char *arg) {
     ParseStatus r = parse_buffer_copy(b, a, end - a, &src);
     bool remove = true;
     size_t cursor = v->cursor;
+    bool html = !strcmp(mode, "html");
+    if (!r && (html || !strcmp(mode, "css"))) {
+        const char *open = html ? "<!-- " : "/* ", *close = html ? " -->" : " */";
+        size_t left = strlen(open), right = strlen(close);
+        remove = src.len >= left + right && !memcmp(src.data, open, left) &&
+                 !memcmp(src.data + src.len - right, close, right);
+        if (remove) {
+            r = parse_string_append(&result, src.data + left, src.len - left - right);
+            cursor = cursor < a + left ? a : cursor - left;
+            if (cursor > a + result.len)
+                cursor = a + result.len;
+        } else if (strstr(src.data, html ? "--" : "*/")) {
+            r = PARSE_CONFLICT;
+        } else {
+            r = parse_string_append(&result, open, left);
+            if (!r)
+                r = parse_string_append(&result, src.data, src.len);
+            if (!r)
+                r = parse_string_append(&result, close, right);
+            cursor += left;
+        }
+        goto apply;
+    }
     for (int pass = 0; pass < 2 && !r; pass++) {
         for (size_t line = first; line <= last && !r; line++) {
             size_t start = parse_buffer_line_start(b, line) - a;
@@ -315,6 +372,7 @@ static ParseStatus comment_lines(ParseEditor *e, const char *arg) {
             }
         }
     }
+apply:
     if (!r)
         r = parse_editor_replace(e, a, end - a, result.data, result.len);
     if (!r) {
@@ -453,6 +511,8 @@ static const ParseCommand commands[] = {
     {"delete-line", "Delete current line", line_edit},
     {"indent", "Indent selected lines or insert four spaces", line_edit},
     {"outdent", "Remove one indent level", line_edit},
+    {"normalize-nfc", "Compose selected Unicode text into NFC", normalize_region},
+    {"normalize-nfd", "Decompose selected Unicode text into NFD", normalize_region},
     {"upcase-region", "Uppercase selected text", change_case},
     {"downcase-region", "Lowercase selected text", change_case},
     {"previous-buffer", "Switch to previous buffer", buffers},

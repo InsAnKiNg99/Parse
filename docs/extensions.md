@@ -11,7 +11,7 @@
 
 The interpreter and registered callbacks live on the main thread; always treat configuration and scripts as trusted code. There is no permission sandbox. Script evaluation can block the UI.
 
-## Selection and syntax APIs in 0.3.0 Preview 2
+## Selection and syntax APIs in 0.3.0 Preview 3
 
 | Scheme call | Result or effect |
 |---|---|
@@ -37,7 +37,19 @@ Selections use half-open byte ranges in logical order. You can pass the endpoint
 
 Try `parse --init examples/wrap-selection.scm` from the project directory. Select some text and press F8 to wrap it in parentheses. Use Undo to restore the original selection text.
 
+### Reading ranges
+
+`(line-bounds)` returns a list of start and exclusive end offsets without the newline. `(selection-range)` orders the two offsets and returns `#f` for an empty selection. Read grapheme-aligned UTF-8 bytes with `(buffer-slice start end)`. `(syntax-parent)` returns `(type start end)` for the enclosing node of the selection or the node at point, and `#f` if unavailable.
+
+```scheme
+(let ((span (or (selection-range) (line-bounds))))
+  (buffer-slice (car span) (cadr span)))
+```
+
 ## Native C SDK
+
+Preview 3 appends optional callbacks to ABI 1. Check `api->abi_version == PARSE_EXTENSION_ABI && api->struct_size >= sizeof(ParseExtensionApi)` before using this header's tail. `buffer_size` and `point_byte` return byte offsets. `read_bytes` copies a half-open range into caller storage without a NUL terminator. `select_bytes` takes mark then point and `replace_bytes` performs an undoable edit. Use grapheme boundaries. See [the SDK](../include/parse/extension.h) for signatures.
+
 
 Include `parse/extension.h`, implement `int parse_extension_init(const ParseExtensionApi *api)`, check ABI version and struct size, register commands through the supplied interface. Zero means success. Code executed through libtcc has the same privileges and address-space access as Parse.
 
@@ -74,7 +86,7 @@ Register a command before adding it to `after-open`, `before-save` or `after-sav
 
 ## Language modes
 
-The status line shows the active buffer mode. Parse recognizes C (.c and .h), Scheme (.scm and .s7), Python (.py and .pyw), JavaScript (.js, .jsx, .cjs and .mjs), JSON (.json and .jsonc), Go (.go), Rust (.rs), shell (.sh), Markdown (.md) and TOML (.toml). Other files start in text mode. Generated buffers use special mode. Detection uses lowercase filename extensions. All panes showing one buffer share its mode.
+The status line shows the active buffer mode. Parse recognizes C (.c and .h), Scheme (.scm and .s7), Python (.py and .pyw), JavaScript (.js, .jsx, .cjs and .mjs), JSON (.json and .jsonc), Go (.go), Rust (.rs), shell (.sh), Markdown (.md), TOML (.toml), Lua (.lua), HTML (.htm and .html) and CSS (.css). Other files start in text mode. Generated buffers use special mode. Detection uses lowercase filename extensions. All panes showing one buffer share its mode.
 
 Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A custom mode name can contain up to 64 lowercase ASCII letters, digits and hyphens. Changing mode leaves document contents and the modified flag alone.
 
@@ -84,7 +96,7 @@ Use `M-x mode scheme` to override detection or `M-x mode auto` to restore it. A 
 (get-option 'mode)
 ```
 
-The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C, Python, JavaScript, JSON, Go, Rust and TOML use Tree-sitter for syntax and selection. JavaScript and JSON modes do not execute external programs. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.
+The active mode takes precedence over global bindings, including prefixes. Other keys fall back to the global map. C, Python, JavaScript, JSON, Go, Rust, TOML, Lua, HTML and CSS use Tree-sitter for syntax and selection. JavaScript and JSON modes do not execute external programs. Scheme, Python, shell and C have explicit run-buffer actions. Other modes support contextual keybindings without an implicit compiler. Mode names alone do not load code or install grammars.
 
 ## Document markers in C
 

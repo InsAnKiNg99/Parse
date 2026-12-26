@@ -22,6 +22,26 @@ static const char *script_for(FriBidiChar cp, FriBidiCharType type) {
         return "Deva";
     if (cp >= 0x980 && cp <= 0x9ff)
         return "Beng";
+    if (cp >= 0xa00 && cp <= 0xa7f)
+        return "Guru";
+    if (cp >= 0xa80 && cp <= 0xaff)
+        return "Gujr";
+    if (cp >= 0xb00 && cp <= 0xb7f)
+        return "Orya";
+    if (cp >= 0xc00 && cp <= 0xc7f)
+        return "Telu";
+    if (cp >= 0xc80 && cp <= 0xcff)
+        return "Knda";
+    if (cp >= 0xd00 && cp <= 0xd7f)
+        return "Mlym";
+    if (cp >= 0xd80 && cp <= 0xdff)
+        return "Sinh";
+    if (cp >= 0xe80 && cp <= 0xeff)
+        return "Lao ";
+    if (cp >= 0x1000 && cp <= 0x109f)
+        return "Mymr";
+    if (cp >= 0x1780 && cp <= 0x17ff)
+        return "Khmr";
     if (cp >= 0xb80 && cp <= 0xbff)
         return "Taml";
     if (cp >= 0xe00 && cp <= 0xe7f)

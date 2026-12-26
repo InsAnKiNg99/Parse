@@ -43,6 +43,19 @@ int main(void) {
     CHECK(!parse_buffer_set_mode(b, "python") && !parse_syntax_update(s, b));
     CHECK(!parse_syntax_node(s, 9, &a, &z, &t) && !strcmp(t.data, "integer"));
     CHECK(!parse_buffer_set_mode(b, "text") && parse_syntax_update(s, b) == PARSE_UNSUPPORTED);
+    const char *web[] = {"<div id='12'>ñ</div>", "p { z-index: 12; } /*ñ*/", "local v = 12 --ñ"};
+    const char *web_modes[] = {"html", "css", "lua"};
+    for (int i = 0; i < 3; i++) {
+        CHECK(!parse_buffer_set_mode(b, web_modes[i]));
+        CHECK(!parse_buffer_replace(b, 0, parse_buffer_size(b), web[i], strlen(web[i])));
+        CHECK(!parse_syntax_update(s, b));
+        size_t pos = (size_t)(strstr(web[i], "ñ") - web[i]);
+        CHECK(!parse_buffer_replace(b, pos, 2, "ó", 2) && !parse_syntax_update(s, b));
+        CHECK(!parse_syntax_spans(s, 0, parse_buffer_size(b), &spans) && spans.len >= 2);
+        pos = (size_t)(strstr(web[i], "12") - web[i]);
+        CHECK(!parse_syntax_node(s, pos, &a, &z, &t) && a == pos && z == pos + 2);
+        CHECK(!parse_syntax_enclosing(s, a, z, &a, &z, &t) && z - a > 2);
+    }
     parse_vector_destroy(&spans);
     parse_string_destroy(&t);
     parse_syntax_destroy(s);

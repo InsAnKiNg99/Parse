@@ -15,6 +15,9 @@ typedef struct {
     ParseVector commands;
     s7_pointer invoke;
     s7_int invoke_root;
+#ifdef PARSE_HAVE_SYNTAX
+    ParseSyntax *syntax;
+#endif
 } Scheme;
 static _Thread_local ParseEditor *active;
 static s7_pointer status(s7_scheme *sc, ParseStatus r) {
@@ -85,22 +88,61 @@ static s7_pointer select_bytes(s7_scheme *sc, s7_pointer args) {
     v->selecting = a != z;
     return s7_t(sc);
 }
-static s7_pointer syntax_node(s7_scheme *sc, s7_pointer args) {
+static s7_pointer bounds(s7_scheme *sc, size_t a, size_t z) {
+    return s7_list(sc, 2, s7_make_integer(sc, (s7_int)a), s7_make_integer(sc, (s7_int)z));
+}
+static s7_pointer selection_range(s7_scheme *sc, s7_pointer args) {
     (void)args;
+    ParseView *v = parse_editor_view(active);
+    if (!v->selecting || v->mark == v->cursor)
+        return s7_f(sc);
+    return v->mark < v->cursor ? bounds(sc, v->mark, v->cursor) : bounds(sc, v->cursor, v->mark);
+}
+static s7_pointer line_bounds(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    ParseView *v = parse_editor_view(active);
+    size_t line = parse_buffer_line_at(v->buffer, v->cursor);
+    return bounds(sc, parse_buffer_line_start(v->buffer, line),
+                  parse_buffer_line_end(v->buffer, line));
+}
+static s7_pointer buffer_slice(s7_scheme *sc, s7_pointer args) {
+    ParseBuffer *b = parse_editor_view(active)->buffer;
+    size_t a, z;
+    if (!valid_point(s7_car(args), b, &a) || !valid_point(s7_cadr(args), b, &z) || z < a)
+        return status(sc, PARSE_INVALID);
+    ParseString slice = {0};
+    ParseStatus r = parse_buffer_copy(b, a, z - a, &slice);
+    if (r)
+        return status(sc, r);
+    s7_pointer result = s7_make_string_with_length(sc, slice.data, (s7_int)slice.len);
+    parse_string_destroy(&slice);
+    return result;
+}
+static s7_pointer syntax_range(s7_scheme *sc, bool parent) {
 #ifdef PARSE_HAVE_SYNTAX
     ParseView *v = parse_editor_view(active);
-    if (!parse_syntax_supported(parse_buffer_mode(v->buffer)) ||
-        v->cursor == parse_buffer_size(v->buffer))
+    size_t lo = v->cursor, hi = lo;
+    if (parent && v->selecting) {
+        if (v->mark < lo)
+            lo = v->mark;
+        else
+            hi = v->mark;
+    }
+    if (!parse_syntax_supported(parse_buffer_mode(v->buffer)) || lo == parse_buffer_size(v->buffer))
         return s7_f(sc);
-    ParseSyntax *syntax = parse_syntax_create();
+    Scheme *scheme = active->scheme;
+    if (!scheme->syntax)
+        scheme->syntax = parse_syntax_create();
+    ParseSyntax *syntax = scheme->syntax;
     if (!syntax)
         return status(sc, PARSE_NOMEM);
     ParseString type = {0};
     size_t a = 0, z = 0;
     ParseStatus r = parse_syntax_update(syntax, v->buffer);
+    if (!r && parent && lo == hi)
+        r = parse_syntax_node(syntax, lo, &lo, &hi, &type);
     if (!r)
-        r = parse_syntax_node(syntax, v->cursor, &a, &z, &type);
-    parse_syntax_destroy(syntax);
+        r = parse_syntax_enclosing(syntax, lo, hi, &a, &z, &type);
     if (r) {
         parse_string_destroy(&type);
         return r == PARSE_NOTFOUND ? s7_f(sc) : status(sc, r);
@@ -110,8 +152,17 @@ static s7_pointer syntax_node(s7_scheme *sc, s7_pointer args) {
     parse_string_destroy(&type);
     return result;
 #else
+    (void)parent;
     return s7_f(sc);
 #endif
+}
+static s7_pointer syntax_node(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    return syntax_range(sc, false);
+}
+static s7_pointer syntax_parent(s7_scheme *sc, s7_pointer args) {
+    (void)args;
+    return syntax_range(sc, true);
 }
 static s7_pointer insert(s7_scheme *sc, s7_pointer args) {
     s7_pointer p = s7_car(args);
@@ -213,14 +264,14 @@ static ParseStatus script_call(ParseEditor *e, const char *arg) {
         s7_pointer old = s7_current_error_port(sc), port = s7_open_output_string(sc);
         s7_int root = s7_gc_protect(sc, old);
         s7_set_current_error_port(sc, port);
-        s7_pointer result = s7_call(
-            sc, s->invoke, s7_list(sc, 2, c->proc, s7_make_string(sc, arg ? arg : "")));
+        s7_pointer result =
+            s7_call(sc, s->invoke, s7_list(sc, 2, c->proc, s7_make_string(sc, arg ? arg : "")));
         const char *error = s7_get_output_string(sc, port);
         bool failed = result != s7_t(sc) || (error && *error);
         if (failed)
             parse_editor_message(e, s7_is_string(result) ? s7_string(result)
-                                    : error && *error   ? error
-                                                        : "Scheme command failed");
+                                    : error && *error    ? error
+                                                         : "Scheme command failed");
         s7_set_current_error_port(sc, old);
         s7_close_output_port(sc, port);
         s7_gc_unprotect_at(sc, root);
@@ -263,6 +314,7 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
     Scheme *s = parse_alloc(sizeof *s);
     if (!s)
         return PARSE_NOMEM;
+    *s = (Scheme){0};
     s->sc = s7_init();
     if (!s->sc) {
         parse_free(s);
@@ -274,8 +326,8 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
     /* An error raised in a hook called from execute-command must unwind
        here, before it can bypass C command and hook state restoration. */
     s->invoke = s7_eval_c_string(sc, "(lambda (proc arg) (catch #t "
-                                    "  (lambda () (proc arg) #t) "
-                                    "  (lambda args (format #f \"~S\" args))))");
+                                     "  (lambda () (proc arg) #t) "
+                                     "  (lambda args (format #f \"~S\" args))))");
     s->invoke_root = s7_gc_protect(sc, s->invoke);
     s7_define_function(sc, "buffer-text", get_text, 0, 0, false, "Return current buffer contents");
     s7_define_function(sc, "insert-text!", insert, 1, 0, false, "Insert a UTF-8 string");
@@ -285,6 +337,12 @@ ParseStatus parse_scheme_init(ParseEditor *e) {
     s7_define_function(sc, "selection-text", selected_text, 0, 0, false, "Selected text or #f");
     s7_define_function(sc, "select-bytes!", select_bytes, 2, 0, false,
                        "Set mark and point at grapheme boundaries");
+    s7_define_function(sc, "buffer-slice", buffer_slice, 2, 0, false, "Read a UTF-8 range");
+    s7_define_function(sc, "line-bounds", line_bounds, 0, 0, false, "Active line without newline");
+    s7_define_function(sc, "selection-range", selection_range, 0, 0, false,
+                       "Ordered selection bounds");
+    s7_define_function(sc, "syntax-parent", syntax_parent, 0, 0, false,
+                       "Enclosing node for point or selection");
     s7_define_function(sc, "syntax-node", syntax_node, 0, 0, false,
                        "Get (type start end) at point or #f");
     s7_define_function(sc, "get-option", get_option, 1, 0, false, "Read a built-in option");
@@ -361,6 +419,9 @@ void parse_scheme_destroy(ParseEditor *e) {
         parse_string_destroy(&c->doc);
     }
     parse_vector_destroy(&s->commands);
+#ifdef PARSE_HAVE_SYNTAX
+    parse_syntax_destroy(s->syntax);
+#endif
     s7_gc_unprotect_at(s->sc, s->invoke_root);
     s7_free(s->sc);
     parse_free(s);

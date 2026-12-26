@@ -68,6 +68,11 @@ static void discard(TextRenderer *t, TextRun *run) {
 
 static void clear_engine(TextRenderer *t) {
     bidi_clear(&t->line);
+    bidi_clear(&t->clipped);
+    free(t->context);
+    t->context = NULL;
+    t->context_len = 0;
+    t->windowed = false;
     for (size_t i = 0; i < TEXT_SLOTS; i++)
         discard(t, &t->slots[i]);
     if (t->engine)
@@ -80,6 +85,10 @@ static void clear_engine(TextRenderer *t) {
     }
 }
 
+void text_detach(TextRenderer *t) {
+    clear_engine(t);
+    t->renderer = NULL;
+}
 void text_close(TextRenderer *t) {
     clear_engine(t);
     if (t->primary)
@@ -94,6 +103,7 @@ void text_close(TextRenderer *t) {
 void text_reset(TextRenderer *t, SDL_Renderer *renderer, float size) {
     clear_engine(t);
     t->renderer = renderer;
+    t->size = size;
     const char *driver = SDL_GetRendererName(renderer);
     t->software = driver && !strcmp(driver, "software");
     if (!t->primary)
@@ -117,13 +127,65 @@ static bool covers(TTF_Font *font, const char *str, size_t len) {
         utf8proc_int32_t cp;
         utf8proc_ssize_t n =
             utf8proc_iterate((const utf8proc_uint8_t *)str + i, (utf8proc_ssize_t)(len - i), &cp);
-        if (n <= 0 || !TTF_FontHasGlyph(font, (Uint32)cp))
+        if (n <= 0)
+            return false;
+        /* Joiners and variation selectors participate in shaping without
+           requiring standalone glyphs in the candidate font. */
+        if (cp != 0x200c && cp != 0x200d && !(cp >= 0xfe00 && cp <= 0xfe0f) &&
+            !TTF_FontHasGlyph(font, (Uint32)cp))
             return false;
         i += (size_t)n;
     }
     return true;
 }
 
+/* Open extra script fonts only on first use. Cache failed probes as well. */
+static void script_font(TextRenderer *t, const char *script) {
+    if (!script)
+        return;
+    static const struct {
+        const char *tag, *file;
+    } scripts[] = {
+#ifdef _WIN32
+        {"Deva", "Nirmala"},  {"Guru", "Nirmala"}, {"Beng", "Nirmala"}, {"Gujr", "Nirmala"},
+        {"Orya", "Nirmala"},  {"Taml", "Nirmala"}, {"Telu", "Nirmala"}, {"Knda", "Nirmala"},
+        {"Mlym", "Nirmala"},  {"Sinh", "Nirmala"}, {"Mymr", "mmrtext"}, {"Khmr", "LeelawUI"},
+        {"Lao ", "LeelawUI"}, {"Thai", "LeelawUI"}
+#else
+        {"Guru", "Gurmukhi"},
+        {"Gujr", "Gujarati"},
+        {"Orya", "Oriya"},
+        {"Taml", "Tamil"},
+        {"Telu", "Telugu"},
+        {"Knda", "Kannada"},
+        {"Mlym", "Malayalam"},
+        {"Sinh", "Sinhala"},
+        {"Lao ", "Lao"},
+        {"Thai", "Thai"},
+        {"Mymr", "Myanmar"},
+        {"Khmr", "Khmer"}
+#endif
+    };
+    for (size_t i = 0; i < SDL_arraysize(scripts); i++) {
+        if (strcmp(scripts[i].tag, script))
+            continue;
+        Uint32 bit = 1u << i;
+        if (t->attempted_fonts & bit)
+            return;
+        for (size_t j = i; j < SDL_arraysize(scripts); j++)
+            if (!strcmp(scripts[i].file, scripts[j].file))
+                t->attempted_fonts |= 1u << j;
+        char path[160];
+#ifdef _WIN32
+        SDL_snprintf(path, sizeof path, "C:/Windows/Fonts/%s.ttf", scripts[i].file);
+#else
+        SDL_snprintf(path, sizeof path, "/usr/share/fonts/truetype/noto/NotoSans%s-Regular.ttf",
+                     scripts[i].file);
+#endif
+        add_font(t, path, t->size);
+        return;
+    }
+}
 static TextRun *get_run(TextRenderer *t, const char *str, size_t len, bool rtl,
                         const char *script) {
     Uint32 tag = script && strcmp(script, "Latn") ? TTF_StringToTag(script) : 0;
@@ -153,12 +215,14 @@ static TextRun *get_run(TextRenderer *t, const char *str, size_t len, bool rtl,
     }
     TTF_Font *font = t->primary;
     /* Keep joining letters in one shaping run when a fallback covers the line. */
-    if ((tag || rtl) && !covers(font, str, len))
+    if ((tag || rtl) && !covers(font, str, len)) {
+        script_font(t, script);
         for (size_t i = 0; i < t->count; i++)
             if (covers(t->fallbacks[i], str, len)) {
                 font = t->fallbacks[i];
                 break;
             }
+    }
     TTF_Text *text = TTF_CreateText(t->engine, font, str, len);
     if (!text)
         return NULL;
@@ -372,21 +436,39 @@ static const BidiLine *layout_window(TextRenderer *t, const char *s, size_t len,
     return &t->line;
 }
 const BidiLine *text_layout(TextRenderer *t, const char *s, size_t len) {
+    if (t->windowed && t->clipped.len == len && !memcmp(t->clipped.key, s, len))
+        return &t->clipped;
     return layout_window(t, s, len, s, len, 0);
 }
 const BidiLine *text_window(TextRenderer *t, const char *s, size_t len, const char *full,
                             size_t total, size_t start) {
-    if (!full || start > total || len > total - start || memcmp(full + start, s, len))
-        return NULL;
-    const BidiLine *line = layout_window(t, s, len, full, total, start);
-    t->windowed = line != NULL;
-    return line;
-}
-void text_finish_window(TextRenderer *t) {
-    if (t->windowed)
-        bidi_clear(&t->line);
     t->windowed = false;
+    if (!full || !s || !len || total > BIDI_CONTEXT_LIMIT || start > total || len > total - start ||
+        memcmp(full + start, s, len))
+        return NULL;
+    /* Equal visible bytes can have opposite directions. The single-entry
+       cache compares the complete bounded paragraph and clipping interval. */
+    if (t->context && total == t->context_len && start == t->context_start &&
+        len == t->clipped.len && !memcmp(full, t->context, total)) {
+        t->window_hits++;
+        t->windowed = true;
+        return &t->clipped;
+    }
+    if (!layout_window(t, s, len, full, total, start))
+        return NULL;
+    bidi_clear(&t->clipped);
+    t->clipped = t->line;
+    t->line = (BidiLine){0};
+    free(t->context);
+    t->context = malloc(total);
+    if (t->context)
+        memcpy(t->context, full, total);
+    t->context_start = start;
+    t->context_len = total;
+    t->windowed = true;
+    return &t->clipped;
 }
+void text_finish_window(TextRenderer *t) { t->windowed = false; }
 TextRun *text_run(TextRenderer *t, const char *s, size_t len) {
     const BidiLine *line = text_layout(t, s, len);
     if (line && line->count == 1)
@@ -443,8 +525,19 @@ bool text_draw(TextRenderer *t, const char *s, SDL_Color color, float x, float y
     const BidiLine *line = text_layout(t, s, len);
     if (!line)
         return draw_run(t, get_run(t, s, len, false, NULL), color, x, y);
+    SDL_Rect clip;
+    bool clipped = line->count > 1 && SDL_RenderClipEnabled(t->renderer) &&
+                   SDL_GetRenderClipRect(t->renderer, &clip);
+    float bleed = (float)TTF_GetFontHeight(t->primary);
     for (size_t i = 0; i < line->count; i++) {
-        if (!text_draw_piece(t, s, &line->runs[i], color, x, y))
+        const BidiRun *run = &line->runs[i];
+        float left = x + run->x;
+        if (clipped && (left + run->width + bleed < (float)clip.x ||
+                        left - bleed > (float)clip.x + (float)clip.w)) {
+            t->culled++;
+            continue;
+        }
+        if (!text_draw_piece(t, s, run, color, x, y))
             return false;
     }
     return true;

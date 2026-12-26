@@ -9,7 +9,7 @@
 - **Browse commands** with Up, Down, Page Up or Page Down. Complete a name with Tab and run it with Enter. Exact names win over partial matches. Ctrl+V pastes the first clipboard line into a prompt and Ctrl+U clears the prompt.
 - **Navigate and select** with the arrows, Home, End and Page Up or Page Down. Add Ctrl to Left or Right to move by word, or to Home or End for document boundaries. Hold Shift to extend the selection. Drag, Shift+click, double-click or triple-click for mouse selection.
 - **Find and replace** with `search`, F3 and Shift+F3. Use Alt+R for regex, Alt+C for ignore case and Ctrl+Shift+H for Replace All.
-- **Edit lines** with Alt+Up or Alt+Down to move the current line, Ctrl+Shift+D to duplicate it and Ctrl+Shift+K to delete it. Tab indents selected lines and Shift+Tab removes an indent. Alt+semicolon toggles comments using // for C, Go, Rust, JavaScript and JSON, a semicolon for Scheme and # otherwise.
+- **Edit lines** with Alt+Up or Alt+Down to move the current line, Ctrl+Shift+D to duplicate it and Ctrl+Shift+K to delete it. Tab indents selected lines and Shift+Tab removes an indent. Alt+semicolon toggles comments using // for C, Go, Rust, JavaScript and JSON, a semicolon for Scheme, -- for Lua, block delimiters for HTML and CSS and # otherwise.
 - **Manage files** with Ctrl+O, Ctrl+Shift+S and Ctrl+F2 for Save All. New documents need a filename before Save All can include them. Save As requires an unused destination. Use `select-buffer 2` to jump to buffer number 2.
 - **Split panes** with `split-window-right` or `split-window-below`, press F6 to focus the next pane and use `delete-window` or `delete-other-windows` to change the layout.
 - **Inspect commands** with `describe-function zoom-in`, `describe-key C-s` and `describe-variable keymap`. `list-commands` includes registered extensions. Use `set-variable font-size 20` to change a variable.
@@ -263,6 +263,8 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `save-as` | Save under a new path |
 | `save-buffer` | Save buffer (optional path) |
 | `save-session` | Remember clean files, positions and split panes |
+| `normalize-nfc` | Compose the Unicode selection, retaining selection direction |
+| `normalize-nfd` | Decompose the Unicode selection, retaining selection direction |
 | `save-settings` | Save preferences to TOML |
 | `search` | Search using current regex and case settings |
 | `search-ignore-case` | Ignore case and search |
@@ -271,7 +273,7 @@ These commands are included in the full GUI distribution. Scheme, syntax, packag
 | `select-all` | Select the entire document |
 | `select-buffer` | Visit buffer by number |
 | `select-line` | Select the current line |
-| `select-syntax-node` | Select current C, Python, JavaScript, JSON, Go, Rust or TOML syntax node |
+| `select-syntax-node` | Select current C, Python, JavaScript, JSON, Go, Rust, TOML, Lua, HTML or CSS syntax node |
 | `select-word` | Select the word under the cursor |
 | `set-mark` | Begin selection |
 | `set-variable` | Set an option with NAME VALUE |

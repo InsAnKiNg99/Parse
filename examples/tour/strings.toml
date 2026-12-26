@@ -1,0 +1,15 @@
+# Interface translations
+[menu]
+open  = "Open file"
+save  = "Save buffer"
+close = "Close window"
+
+[welcome]
+en = "Hello, Parse!"
+ur = "خوش آمدید، Parse!"
+es = "¡Hola, Parse!"
+hi = "नमस्ते, Parse!"
+
+[editor]
+font_size = 20
+line_numbers = true

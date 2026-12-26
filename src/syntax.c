@@ -7,6 +7,9 @@ extern const TSLanguage *tree_sitter_javascript(void);
 extern const TSLanguage *tree_sitter_go(void);
 extern const TSLanguage *tree_sitter_rust(void);
 extern const TSLanguage *tree_sitter_toml(void);
+extern const TSLanguage *tree_sitter_css(void);
+extern const TSLanguage *tree_sitter_html(void);
+extern const TSLanguage *tree_sitter_lua(void);
 extern const TSLanguage *tree_sitter_json(void);
 
 typedef struct {
@@ -47,6 +50,16 @@ static const Grammar grammars[] = {
     {"toml", tree_sitter_toml,
      "(comment) @comment [(string) (quoted_key)] @string [(integer) (float)] @number "
      "[(boolean) (bare_key)] @keyword"},
+    {"html", tree_sitter_html,
+     "(comment) @comment [(tag_name) (attribute_name) (doctype)] @keyword "
+     "[(attribute_value) (entity)] @string"},
+    {"css", tree_sitter_css,
+     "(comment) @comment [(property_name) (class_name) (id_name) (tag_name)] @keyword "
+     "[(string_value) (color_value)] @string [(integer_value) (float_value)] @number"},
+    {"lua", tree_sitter_lua,
+     "(comment) @comment (string) @string (number) @number "
+     "[(true) (false) (nil) \"function\" \"local\" \"return\" \"if\" \"then\" \"elseif\" "
+     "\"else\" \"end\" \"for\" \"while\" \"do\" \"repeat\" \"until\" \"in\"] @keyword"},
     {"json", tree_sitter_json,
      "(comment) @comment (string) @string (number) @number [(true) (false) (null)] @keyword"}};
 
@@ -149,6 +162,14 @@ ParseStatus parse_syntax_update(ParseSyntax *s, const ParseBuffer *b) {
                s->text.data[old_end - 1] == next.data[new_end - 1]) {
             old_end--;
             new_end--;
+        }
+        /* Two different Unicode scalars can share leading or trailing bytes.
+           Give Tree-sitter a complete UTF-8 interval on both sides of the edit. */
+        while (prefix && prefix < next.len && ((unsigned char)next.data[prefix] & 0xc0) == 0x80)
+            prefix--;
+        while (new_end < next.len && ((unsigned char)next.data[new_end] & 0xc0) == 0x80) {
+            old_end++;
+            new_end++;
         }
         TSInputEdit edit = {(uint32_t)prefix,
                             (uint32_t)old_end,

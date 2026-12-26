@@ -72,6 +72,7 @@ typedef struct {
     int candidate;
     float char_w, row_h;
     int scale, font_size;
+    float display_scale;
     SDL_FRect rects[PARSE_MAX_VIEWS];
     bool follow, redraw, captured, verify_frame, frame_ok;
     char suppress[16];
@@ -139,12 +140,16 @@ static void label(Gui *g, float x, float y, const char *s, int c) {
     SDL_RenderDebugText(g->renderer, x, y + 2, s);
 }
 static void font_refresh(Gui *g) {
-    if (g->font_size == g->e->font_size)
+    float density = SDL_GetWindowDisplayScale(g->window);
+    if (!(density > 0))
+        density = 1;
+    if (g->font_size == g->e->font_size && density == g->display_scale)
         return;
+    g->display_scale = density;
     g->font_size = g->e->font_size;
 #ifdef PARSE_HAVE_TTF
     if (g->text.primary) {
-        text_reset(&g->text, g->renderer, (float)g->font_size);
+        text_reset(&g->text, g->renderer, SDL_roundf((float)g->font_size * density));
         g->row_h = (float)TTF_GetFontHeight(g->text.primary) + 5;
         int w = 8, h = 0;
         TTF_GetStringSize(g->text.primary, "M", 1, &w, &h);
@@ -227,8 +232,6 @@ static void paint_range(Gui *g, const ParseString *s, size_t a, size_t z, float 
 }
 /* Preedit belongs to the input method. Only committed text changes a document. */
 static void caret(Gui *g, float x, float y) {
-    float scale = (float)g->scale;
-    SDL_Rect area = {(int)(x * scale), (int)(y * scale), 2, (int)(g->row_h * scale)};
     if (g->preedit.len) {
         float w = width(g, g->preedit.data, g->preedit.len);
         fill(g, (SDL_FRect){x, y, w + 2, g->row_h}, 1);
@@ -237,8 +240,13 @@ static void caret(Gui *g, float x, float y) {
         label(g, x, y, g->preedit.data, 2);
         fill(g, (SDL_FRect){x, y + g->row_h - 2, w, 1}, 4);
         x += first;
-        area.x = (int)(x * scale);
     }
+    /* Painting uses renderer pixels. SDL and IBus expect window coordinates. */
+    float wx, wy, bottom;
+    if (!SDL_RenderCoordinatesToWindow(g->renderer, x, y, &wx, &wy) ||
+        !SDL_RenderCoordinatesToWindow(g->renderer, x, y + g->row_h, NULL, &bottom))
+        return;
+    SDL_Rect area = {(int)wx, (int)wy, 2, (int)SDL_ceilf(bottom - wy)};
     SDL_SetTextInputArea(g->window, &area, 0);
 #ifdef PARSE_HAVE_IBUS
     parse_ibus_caret(g->im, area);
@@ -702,6 +710,15 @@ static bool pattern_prompt(Gui *g) {
            (g->prompt == PROMPT_ARGUMENT && search_action(g->argument_command));
 }
 static void draw(Gui *g) {
+    if (!g->renderer) {
+        g->renderer = SDL_CreateRenderer(g->window, "software");
+        if (!g->renderer)
+            g->renderer = SDL_CreateRenderer(g->window, NULL);
+        if (!g->renderer)
+            return;
+        parse_editor_message(g->e, SDL_GetRendererName(g->renderer));
+        SDL_StartTextInput(g->window);
+    }
     font_refresh(g);
     int w, h;
     if (!SDL_GetRenderOutputSize(g->renderer, &w, &h) || w <= 0 || h <= 0) {
@@ -1387,8 +1404,10 @@ static void run(Gui *g, const char *cmd, const char *arg) {
                 run(g, "eval-buffer", NULL);
                 return;
             }
-            if (!strcmp(mode, "python")) {
-                args[0] = "python3";
+            if (!strcmp(mode, "python") || !strcmp(mode, "lua") || !strcmp(mode, "javascript")) {
+                args[0] = !strcmp(mode, "python") ? "python3"
+                          : !strcmp(mode, "lua")  ? "lua"
+                                                  : "node";
                 args[1] = "--";
                 args[2] = path;
             } else if (!strcmp(mode, "shell")) {
@@ -1427,9 +1446,8 @@ static void run(Gui *g, const char *cmd, const char *arg) {
         !strcmp(cmd, "expand-syntax-selection")) {
         ParseView *v = parse_editor_view(g->e);
         if (!parse_syntax_supported(parse_buffer_mode(v->buffer))) {
-            parse_editor_message(
-                g->e,
-                "M-x mode supports syntax in c, python, javascript, json, go, rust and toml.");
+            parse_editor_message(g->e, "M-x mode supports syntax in c, python, javascript, json, "
+                                       "go, rust, toml, html, css and lua.");
             return;
         }
         if (!g->syntax)
@@ -1760,9 +1778,25 @@ static void event(Gui *g, SDL_Event *ev) {
     case SDL_EVENT_QUIT:
         run(g, "quit", NULL);
         break;
+    case SDL_EVENT_RENDER_DEVICE_LOST:
+        /* Release atlas and cached textures before destroying their renderer.
+           Keep the window, editor and unsaved buffers alive during fallback. */
+#ifdef PARSE_HAVE_TTF
+        text_detach(&g->text);
+#endif
+        if (g->renderer)
+            SDL_DestroyRenderer(g->renderer);
+        g->renderer = NULL;
+        g->font_size = 0;
+        g->redraw = true;
+        break;
     case SDL_EVENT_RENDER_DEVICE_RESET:
     case SDL_EVENT_RENDER_TARGETS_RESET:
         g->font_size = 0;
+        g->redraw = true;
+        break;
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+        g->follow = true;
         g->redraw = true;
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
@@ -1859,8 +1893,11 @@ static void event(Gui *g, SDL_Event *ev) {
                     : ev->button.button != SDL_BUTTON_LEFT))
             break;
         g->typed_at = 0;
-        float x = (motion ? ev->motion.x : ev->button.x) / (float)g->scale,
-              y = (motion ? ev->motion.y : ev->button.y) / (float)g->scale;
+        float x, y;
+        if (!g->renderer ||
+            !SDL_RenderCoordinatesFromWindow(g->renderer, motion ? ev->motion.x : ev->button.x,
+                                             motion ? ev->motion.y : ev->button.y, &x, &y))
+            break;
         for (int i = 0; i < g->e->view_count; i++) {
             SDL_FRect r = g->rects[i];
             if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h - g->row_h) {
@@ -2048,6 +2085,11 @@ finish:
 #undef EXPECT
     return ok;
 }
+static void test_click(Gui *g, SDL_Event click) {
+    SDL_RenderCoordinatesToWindow(g->renderer, click.button.x, click.button.y, &click.button.x,
+                                  &click.button.y);
+    event(g, &click);
+}
 int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     SDL_SetAppMetadata("Parse", PARSE_VERSION, "io.github.InsAnKiNg99.Parse");
@@ -2057,7 +2099,8 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     }
     Gui g = {.e = e, .scale = 1, .row_h = 14, .char_w = 8, .follow = true, .redraw = true};
     g.window = SDL_CreateWindow("Parse", 1100, 720,
-                                SDL_WINDOW_RESIZABLE | (smoke ? SDL_WINDOW_HIDDEN : 0));
+                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                    (smoke ? SDL_WINDOW_HIDDEN : 0));
     if (!g.window) {
         fprintf(stderr, "Window: %s\n", SDL_GetError());
         SDL_Quit();
@@ -2204,10 +2247,9 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             SDL_Event click = {
                 .button = {.type = SDL_EVENT_MOUSE_BUTTON_DOWN,
                            .button = SDL_BUTTON_LEFT,
-                           .x = (g.rects[e->active].x + margin + width(&g, combined, 3) * 0.85f) *
-                                (float)g.scale,
-                           .y = (g.rects[e->active].y + 2) * (float)g.scale}};
-            event(&g, &click);
+                           .x = g.rects[e->active].x + margin + width(&g, combined, 3) * 0.85f,
+                           .y = g.rects[e->active].y + 2}};
+            test_click(&g, click);
             if (current->cursor != 3 || parse_editor_command(e, "undo", NULL))
                 exit_code = 1;
 #ifdef PARSE_HAVE_TTF
@@ -2217,11 +2259,11 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
                     exit_code = 1;
                 draw(&g);
                 click.button.x = g.rects[e->active].x + g.rects[e->active].w - 3;
-                event(&g, &click);
+                test_click(&g, click);
                 if (current->cursor != 0)
                     exit_code = 1;
                 click.button.x = g.rects[e->active].x + margin;
-                event(&g, &click);
+                test_click(&g, click);
                 if (current->cursor != sizeof urdu - 1 || parse_editor_command(e, "undo", NULL))
                     exit_code = 1;
                 const char mixed[] = "abc שלום xyz";
@@ -2238,7 +2280,7 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
                     const BidiRun *hebrew = &resolved->runs[1];
                     click.button.x =
                         g.rects[e->active].x + margin + hebrew->x + hebrew->width - 0.25f;
-                    event(&g, &click);
+                    test_click(&g, click);
                     if (current->cursor != 4)
                         exit_code = 1;
                 }
@@ -2313,6 +2355,16 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
             fprintf(stderr, "Settings interaction failed\n");
             exit_code = 1;
         }
+        ParseBuffer *preserved = parse_editor_view(e)->buffer;
+        SDL_Event lost = {.type = SDL_EVENT_RENDER_DEVICE_LOST};
+        event(&g, &lost);
+        g.captured = false;
+        g.frame_ok = false;
+        draw(&g);
+        if (!g.renderer || !g.frame_ok || parse_editor_view(e)->buffer != preserved)
+            exit_code = 1;
+        else
+            printf("Simulated device loss recovered with %s\n", SDL_GetRendererName(g.renderer));
     } else
         while (!e->quit_requested) {
             SDL_Event ev;
@@ -2357,8 +2409,9 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
         }
     if (SDL_getenv("PARSE_INPUT_CHECK"))
         printf("Parse input check driver=%s renderer=%s preedits=%u commits=%u\n",
-               SDL_GetCurrentVideoDriver(), SDL_GetRendererName(g.renderer),
-               g.compositions, g.commits);
+               SDL_GetCurrentVideoDriver(),
+               g.renderer ? SDL_GetRendererName(g.renderer) : "unavailable", g.compositions,
+               g.commits);
     parse_native_destroy(&g.native);
     parse_job_destroy(&g.job);
     parse_directory_destroy(&g.directory);
@@ -2377,7 +2430,8 @@ int parse_gui_run(ParseEditor *e, bool software, bool smoke) {
     text_close(&g.text);
     TTF_Quit();
 #endif
-    SDL_DestroyRenderer(g.renderer);
+    if (g.renderer)
+        SDL_DestroyRenderer(g.renderer);
     SDL_DestroyWindow(g.window);
     SDL_Quit();
     return exit_code;

@@ -42,7 +42,8 @@ jobs:
         run: |
           mkdir "Linux Test"
           tar -xzf parse-linux-x86_64.tar.gz -C "Linux Test"
-          test "$("Linux Test/bin/parse" --version)" = "Parse 0.3.0-preview.2"
+          test -x "Linux Test/bin/parse"
+          test "$("Linux Test/bin/parse" --version)" = "Parse 0.3.0-preview.3"
           "Linux Test/bin/parse-pkg" --help
           python3 tests/test_unicode_cli.py "Linux Test/bin/parse"
           python3 tests/test_languages_cli.py "Linux Test/bin/parse"
@@ -111,7 +112,8 @@ jobs:
         run: |
           set -e
           python -m zipfile -e parse-windows-x86_64-portable.zip "Windows Test"
-          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.3.0-preview.2"
+          test -f "Windows Test/Parse/Parse.cmd"
+          test "$("Windows Test/Parse/bin/parse.exe" --version | tr -d '\r')" = "Parse 0.3.0-preview.3"
           "Windows Test/Parse/bin/parse.exe" --portable --smoke-test
           python tests/test_desktop.py "Windows Test/Parse/bin/parse.exe"
       - name: Sample the full Windows idle working set
@@ -157,7 +159,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       github.repository == 'InsAnKiNg99/Parse' &&
-      github.event.head_commit.message == 'Release Parse v0.3.0-preview.2'
+      github.event.head_commit.message == 'Release Parse v0.3.0-preview.3'
     permissions:
       contents: write
       id-token: write
@@ -212,19 +214,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.3.0-preview.2
+          tag=v0.3.0-preview.3
           assets=(parse-linux-x86_64.tar.gz parse-windows-x86_64-portable.zip parse-windows-runtime-sources.zip)
           sha256sum -c SHA256SUMS
           cat > notes.md <<'NOTES'
           **Incomplete development preview of Parse 0.3.0.** This build adds experimental features on top of the existing v0.3.0 tag. The [original 0.3.0 downloads](https://github.com/InsAnKiNg99/Parse/releases/tag/v0.3.0) remain available. Extract into a fresh directory and keep backups of important files.
 
-          **Editing and sessions** — Use Alt+X followed by `save-session` to remember files, splits, scroll positions and selections. Reopen with `restore-session` or `--session FILE`. Save your edits first. Try `sort-lines`, `reverse-lines`, `delete-duplicate-lines` and `delete-trailing-whitespace` on selected lines or a whole buffer.
+          [Watch the 18-second demo](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.3/docs/parse-demo.gif) or [try the quickstart](https://github.com/InsAnKiNg99/Parse/tree/v0.3.0-preview.3#quickstart).
 
-          **Unicode** — Caret stops within shaped ligatures now use graphemes. Mixed-direction layout considers the surrounding line before horizontal clipping, with up to 128 KiB of context.
+          **Unicode and rendering** — Normalize a selection with `normalize-nfc` or `normalize-nfd`. This build expands script and font coverage, reuses clipped line layouts, corrects high-density input coordinates and recovers from renderer loss in software.
 
-          **Language tools** — Go, Rust and TOML join C, Python, JavaScript and JSON for incremental Tree-sitter parsing, highlighting and structural selections.
+          **Languages** — Lua, HTML and CSS bring the Tree-sitter total to ten. Try `select-syntax-node` and `expand-syntax-selection`. Run saved Lua and JavaScript files with external Lua and Node.js.
 
-          **Scheme extensions** — Register multiple file hooks, replace grapheme-aligned byte ranges and inspect buffer size, line number and modification state. See the [extension guide](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.2/docs/extensions.md).
+          **Extensions** — Inspect a selection, line or parent syntax node from Scheme. Trusted C extensions can read, select and replace byte ranges with the [extended ABI 1 API](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.3/docs/extensions.md).
 
           **Desktop checks** — The release workflow verifies the Windows executable icons and both live window icons. It validates the Linux launcher, checks the installed artwork and exercises editing, undo, redo and saving on both systems.
 
@@ -234,7 +236,7 @@ jobs:
 
           **Getting started** — Use Alt+X to find commands, Ctrl+O to open a file and Ctrl+Shift+S for Save As. Use Ctrl+X then Ctrl+S to save with Emacs keys, or Ctrl+S with desktop keys. The runtime source ZIP is a companion for developers. SHA256SUMS covers all three downloads.
 
-          **Verification** — Each archive and SHA256SUMS has a detached Ed25519 signature. Check the release-specific public key against the workflow log before [verifying downloads](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.2/docs/verification.md). Windows executables lack Authenticode publisher certificates.
+          **Verification** — Each archive and SHA256SUMS has a detached Ed25519 signature. Check the release-specific public key against the workflow log before [verifying downloads](https://github.com/InsAnKiNg99/Parse/blob/v0.3.0-preview.3/docs/verification.md). Windows executables lack Authenticode publisher certificates.
 
           **Known limitations** — Physical GPU and human-operated IME checks remain pending. Ligature stops are estimates, lines over 128 KiB use bounded context, and glyph coverage depends on installed fonts. Compilers, libtcc and external script interpreters are separate. Only load trusted code. Emacs Lisp packages require manual ports.
           NOTES
@@ -247,5 +249,5 @@ jobs:
           echo "[Build and verification logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> notes.md
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Parse 0.3.0 Preview 2 (incomplete)" --notes-file notes.md "${assets[@]}" SHA256SUMS parse-release.pem *.sig
+            --title "Parse 0.3.0 Preview 3 (incomplete)" --notes-file notes.md "${assets[@]}" SHA256SUMS parse-release.pem *.sig
           gh release view "$tag" --json url,isDraft,isPrerelease,assets

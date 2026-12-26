@@ -22,6 +22,10 @@ with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
         ("go", "go", "package main\nvar n = 123\n", "int_literal"),
         ("rs", "rust", "fn demo() { let n = 123; }\n", "integer_literal"),
         ("toml", "toml", "[app]\nx = 123 # عدد\n", "integer"),
+        ("css", "css", ".demo { z-index: 123; }\n", "integer_value"),
+        ("html", "html", '<p title="123">سلام</p>\n', "attribute_value"),
+        ("htm", "html", "<div id=123>hi</div>", "attribute_value"),
+        ("lua", "lua", "local x = 123 -- مرحبا\n", "number"),
         ("c", "c", "int value = 123;\n", "number_literal"),
     ]:
         path = Path(tmp) / ("دنیا." + ext)
@@ -30,7 +34,12 @@ with tempfile.TemporaryDirectory(prefix="Parse language ") as tmp:
         assert path.name in run(app, path, "(buffer-path)")
         offset = source.index("123")
         expr = f"(select-bytes! {offset} {offset}) (define n (syntax-node)) "
-        assert run(app, path, expr + "(car n)") == f'"{kind}"'
+        check = """(define parent (syntax-parent))
+            (select-bytes! (caddr n) (cadr n))
+            (list (car n) (buffer-slice (cadr n) (caddr n))
+                  (equal? parent (syntax-parent))
+                  (> (- (caddr parent) (cadr parent)) 3))"""
+        assert run(app, path, expr + check) == f'("{kind}" "123" #t #t)'
         run(app, path, expr + """
             (select-bytes! (cadr n) (caddr n))
             (insert-text! (string-append "4" (selection-text)))
