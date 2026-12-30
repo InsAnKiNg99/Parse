@@ -51,7 +51,7 @@ jobs:
           xvfb-run -a python3 tests/test_desktop.py "Linux Test/bin/parse" --compiler
       - name: Exercise a real Urdu input method in a private X11 session
         run: xvfb-run -a dbus-run-session -- python3 tests/test_ibus.py "Linux Test/bin/parse"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: parse-linux-x86_64
           path: parse-linux-x86_64.tar.gz
@@ -137,19 +137,19 @@ jobs:
             if (!$app.HasExited) { $app.Kill(); $app.WaitForExit() }
             $app.Dispose()
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: parse-windows-portable
           path: parse-windows-x86_64-portable.zip
           compression-level: 0
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: parse-windows-runtime-sources
           path: parse-windows-runtime-sources.zip
           compression-level: 0
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: parse-windows-ucrt64
           path: stage/
